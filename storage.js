@@ -41,6 +41,9 @@
    for(const k of ['food','water'])num(r[k],0,1000000);
    for(const k of ['vegetation','disease','fire','foodRatio','waterRatio'])num(r[k],0,1);
    for(const k of ['shelters','tools','births','arrivals','departures'])num(r[k],0,1e10,true);
+   // Optional v1 additions: old saves retain their exact stored state.
+   if(r.migrationArrivals!==undefined)num(r.migrationArrivals,0,r.arrivals,true);
+   if(r.migrationDepartures!==undefined)num(r.migrationDepartures,0,r.departures,true);
    num(r.mages,0,S.sum(r.people),true);obj(r.knowledge);
    if(Object.keys(r.knowledge).length!==5)fail();for(const k of S.SKILLS)num(r.knowledge[k],0,1);
    arr(r.discovered);if(r.discovered.length>5||r.discovered.some(k=>!S.SKILLS.includes(k)))fail();

@@ -34,7 +34,7 @@ No approximation replaces elapsed years: the ordinary deterministic transition r
 
 ## What is actually simulated
 
-`sim.js` is a pure, synchronous model. It uses a seeded 32-bit PRNG and stochastic rounding of cohort counts. It does not use `Math.random`, wall-clock time, browser APIs, prompts, or agents. One step is one year, with four seasonal ecological updates followed by annual aging, births, learning and conflict.
+`sim.js` is a pure, synchronous model. It uses a seeded 32-bit PRNG and stochastic rounding of cohort counts. It does not use `Math.random`, wall-clock time, browser APIs, prompts, or agents. One step is one year, with four seasonal ecological updates followed by annual aging, births, learning, ordinary migration and conflict.
 
 ### Humans and resources
 
@@ -46,7 +46,19 @@ Deaths occur in a fixed sequence and are attributed to the cause that removed th
 
 Hares, deer, wolves and bears have separate integer age cohorts, maturity ages, finite lifespans and resource/capacity-limited births. Hares/deer graze the shared food stock and reduce vegetation. Wolves/bears remove prey; scarcity increases predator mortality. Humans hunt deer. Fire and baseline mortality affect wildlife. Wildlife thirst, infection and thermal exposure are not separate states in this MVP; human disease and water dynamics are more detailed. Wildlife food calculations and feeding allocations are simplified rather than a calorie-conserving food web.
 
-Zero populations have no breeding adults and cannot return. There is no ordinary immigration, recolonization, species creation or hidden population floor; capturing magic users can move people between already inhabited tribes. An empty human region stays empty; global extinction is recorded once.
+Zero populations have no breeding adults. An empty human region can be settled by surviving neighbors through migration; wildlife does not migrate. There is no species creation or hidden population floor. Global extinction cannot reverse and is recorded once.
+
+### Ordinary migration
+
+Once per year, after demography and learning, humans may move to one adjacent region with less food/water stress. Stress is the worse of the last season's food/water shortfall and crowding beyond a rough support ceiling of `40000 × min(fertility, spring)`. An empty region has no resident stress. A difference greater than 0.05 permits movement: the proposed count is rounded down from `source population × 0.02 × stress difference`, so at most 2% leave annually and tiny groups may not move.
+
+The least-stressed eligible neighbor is selected, with region ID breaking ties. Incoming slots are the nonnegative whole-person minimum of unused support capacity, remaining food × 4 and remaining water × 4 (one season at 0.25 units per person). Zero-capacity or depleted destinations receive nobody. Sources reserve shared slots in region order, so multiple neighbors cannot overbook a destination. Outgoing people do not free new slots in the same pass. These are conservative eligibility estimates, not forecasts or resource consumption; reserves are consumed by the usual seasonal model.
+
+All decisions use one snapshot. New arrivals cannot move onward or relay knowledge in the same migration pass. Each transfer subtracts and adds exactly the same integer count at each age; proportions are rounded down and residual people are assigned youngest first. Carriers are selected by a rounded proportional share, bounded by the available humans/carriers, then subtracted and added exactly. Their individual ages are unknown, so their age distribution is an approximation; no carriers or people are created by movement. Fire, tools, shelters, wildlife and resource stocks remain in place.
+
+Knowledge travels only when people do: a receiving region mixes its remaining residents' skill values with migrants' source values, weighted by population and bounded to [0, 1]. This can dilute knowledge as well as spread it. An empty destination's fading knowledge has zero resident weight. Migrants represent their source's average practice, including magic lore even when no carrier is in that group; this is not individual skill inheritance. Discovery records remain regional historical milestones. Captive transfers remain separate and can impart magic knowledge only when a carrier actually moves.
+
+Migration uses no random draws or persistent scheduling state. Existing version-1 saves load without rewriting populations, cohorts, RNG or previous transfer counts. New optional counters distinguish ordinary migration from captures; combined arrivals/departures still account for both. Continued play and offline catch-up run the same revised yearly transition. Future trajectories can differ from those produced by the older code; replay is deterministic within the revised model.
 
 ### Learning and magic
 
@@ -64,13 +76,13 @@ The visible sun and moon are **illustrative orbital markers**, not a physically 
 
 Charts retain the origin and current sample, thinning older points at increasing intervals to stay below 300 samples. They use a linear population scale, so small wildlife populations can be visually dwarfed by hares. The table and census preserve exact displayed counts. The extinction ledger is retained even after an old event rolls out of the chronicle.
 
-The yearly snapshot is a **labeled deterministic summary**, not an LLM. There is no configured LLM service or credential handling in this prototype. Simulation never depends on generated text. Any future narration service should receive read-only snapshots through an optional integration.
+The yearly snapshot is a **labeled deterministic summary**, not an LLM. It includes the number of ordinary migrants when nonzero; regional details separate migration from captive arrivals/departures. One global migration chronicle entry summarizes each year with movement. There is no configured LLM service or credential handling in this prototype. Simulation never depends on generated text. Any future narration service should receive read-only snapshots through an optional integration.
 
 ## Limitations worth knowing
 
 All quantities and rates are invented, uncalibrated approximations. **This is not a scientific ecological, demographic or historical prediction.** Cohort stochastic rounding is not a binomial sampler. Resource conservation, age-dependent fertility, pathogen transmission, predator diets, seasonal migration and social evolution are simplified. Human fertility uses the last seasonal sufficiency as a rough modifier. Some seeds rapidly lose deer under combined human/predator pressure. Long-term populations can settle into artificial equilibria.
 
-Only 37 regions and five species are modeled. People do not ordinarily migrate between regions. Rare magic is pooled rather than attached to individual ages. There is no player avatar, individual pathfinding, combat animation, map terrain editing, multiplayer, background worker, service worker, cloud sync or live narration. The hosted page itself must be available to load after closing; local-file use needs no server. Static asset caching is left to the browser.
+Only 37 regions and five species are modeled. Ordinary migration is a modest annual response to local resource pressure, not seasonal travel, family decisions or travel-time simulation. Stable region-order allocation favors earlier regions when destinations are constrained. Rare magic is pooled rather than attached to individual ages. There is no player avatar, individual pathfinding, combat animation, map terrain editing, multiplayer, background worker, service worker, cloud sync or live narration. The hosted page itself must be available to load after closing; local-file use needs no server. Static asset caching is left to the browser.
 
 ## Tests
 
@@ -81,6 +93,8 @@ node --test tests/*.test.cjs
 ```
 
 No `npm install` or dependency download is needed. Tests cover the exact combined starting million, nonzero species and zero technology across 106 seeds; proportional allocation and seeded determinism; a deterministic 100-year trajectory; age/breeding; shortages/disease; wildlife feeding/predation; seasonal fire spread; discovery and crafted capacity; rare magic/conflict; extinction without spontaneous return; long-run invariants; save/restore RNG fidelity; malformed imports; bounded catch-up; interruption and resaving debt; speed, pause and clock rollback. UI integration tests execute the real scripts and handlers in a small local DOM/storage/clock harness, including selection, chart modes, save/restore, failed storage and import protection.
+
+Migration regressions exercise exact per-age and carrier conservation, stationary equipment/fire/resources, relative food/water pressure, adjacent destinations, capacity competition, empty and tiny populations, no same-year relays, bounded migrant-only knowledge, zero-captive clashes, 120-year birth/death/movement accounting, global extinction, legacy save compatibility, interrupted catch-up and yearly UI counts.
 
 The Node UI harness is **not a real browser renderer**. It verifies behavior and DOM outputs, not visual layout, touch hardware, browser download prompts or every browser's `file:` storage policy. Those should receive a quick desktop/phone check before you deploy.
 

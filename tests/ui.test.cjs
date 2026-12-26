@@ -72,3 +72,22 @@ test('new world, priority and import never hide a failed persistence warning',as
  assert.match(ui.ids.get('save-status').textContent,/storage unavailable|unsaved/i);
  assert.match(ui.ids.get('chart-caption').textContent,/seed 66/);
 });
+test('yearly snapshot and regional details show ordinary migration separately from captives',async()=>{
+ const s=S.createWorld(42);s.regions[18].spring=0;s.regions[18].water=0;
+ const c=P.createClock(100000);c.paused=true;
+ const ui=boot(P.encode(s,c));await ui.click('step');
+ const r=ui.saved.world.regions[18];assert.ok(r.migrationDepartures>0);
+ assert.match(ui.ids.get('region-detail').innerHTML,new RegExp(`Migration: 0 arrived, ${r.migrationDepartures.toLocaleString('en-US')} departed`));
+ assert.match(ui.ids.get('region-detail').innerHTML,/Captives: 0 arrived, 0 departed/);
+ const moved=ui.saved.world.regions.reduce((n,r)=>n+r.migrationDepartures,0);
+ assert.ok(ui.ids.get('snapshot').textContent.includes(`${moved.toLocaleString('en-US')} people migrated`));
+ assert.match(ui.ids.get('events').innerHTML,/migration/);
+});
+test('legacy transfer counts render as captives without NaN or fictional migration',()=>{
+ const s=S.createWorld(42);s.regions[18].arrivals=7;s.regions[18].departures=3;
+ const c=P.createClock(100000);c.paused=true;
+ const ui=boot(P.encode(s,c)),detail=ui.ids.get('region-detail').innerHTML;
+ assert.match(detail,/Migration: 0 arrived, 0 departed/);
+ assert.match(detail,/Captives: 7 arrived, 3 departed/);
+ assert.doesNotMatch(detail,/NaN|undefined/);assert.doesNotMatch(ui.ids.get('snapshot').textContent,/people migrated/);
+});

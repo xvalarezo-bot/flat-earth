@@ -114,17 +114,55 @@
     // Tools improve future resource access; they are not present at arrival.
     r.food=Math.min(85000,r.food+r.tools*.12);
   }
-  function relocate(from,to,count){
-    // Carriers have no individual ages: approximate their ages from the source distribution.
-    let left=count;const total=sum(from.people);
-    for(let age=0;age<from.people.length;age++){
-      const n=Math.min(left,Math.floor(count*from.people[age]/Math.max(1,total)));
-      from.people[age]-=n;to.people[age]+=n;left-=n;
+  function relocate(from,to,count,carriers,sourceAges=from.people){
+    // Cohort membership is exact; selected ages approximate the source distribution.
+    const total=sum(sourceAges),moved=sourceAges.map(n=>Math.floor(count*n/Math.max(1,total)));
+    let left=count-sum(moved);
+    for(let age=0;age<moved.length&&left>0;age++){
+      const n=Math.min(left,sourceAges[age]-moved[age]);moved[age]+=n;left-=n;
     }
-    for(let age=0;age<from.people.length&&left>0;age++){
-      const n=Math.min(left,from.people[age]);from.people[age]-=n;to.people[age]+=n;left-=n;
+    for(let age=0;age<moved.length;age++){from.people[age]-=moved[age];to.people[age]+=moved[age];}
+    from.mages-=carriers;to.mages+=carriers;
+    from.departures+=count;to.arrivals+=count;
+  }
+  function migrate(s){
+    // One snapshot: arrivals cannot supply this year's departures or relay knowledge.
+    const snapshots=s.regions.map(r=>{
+      const pop=sum(r.people),capacity=40000*Math.min(r.fertility,r.spring);
+      return {pop,people:[...r.people],mages:r.mages,knowledge:{...r.knowledge},
+        stress:pop?1-Math.min(r.foodRatio,r.waterRatio,clamp(capacity/pop)):0,
+        slots:Math.floor(Math.max(0,Math.min(capacity-pop,r.food*4,r.water*4))),
+        outgoing:0,incoming:0,learning:Object.fromEntries(SKILLS.map(k=>[k,0]))};
+    });
+    const moves=[];
+    // Fixed region order reserves shared destination slots; departure space is not reused.
+    for(const r of s.regions){
+      const from=snapshots[r.id];if(!from.pop)continue;
+      const candidates=r.neighbors.filter(id=>snapshots[id].slots>0&&from.stress-snapshots[id].stress>.05)
+        .sort((a,b)=>snapshots[a].stress-snapshots[b].stress||a-b);
+      if(!candidates.length)continue;
+      const id=candidates[0],to=snapshots[id];
+      const count=Math.min(to.slots,Math.floor(from.pop*.02*(from.stress-to.stress)));
+      if(!count)continue;
+      // Aggregate carriers have no ages. Rounding selects a subset, never invents one.
+      const carriers=clamp(Math.round(count*from.mages/from.pop),Math.max(0,from.mages-(from.pop-count)),Math.min(count,from.mages));
+      moves.push({from:r.id,to:id,count,carriers});
+      from.outgoing=count;to.incoming+=count;to.slots-=count;
+      for(const key of SKILLS)to.learning[key]+=count*from.knowledge[key];
     }
-    from.departures+=count-left;to.arrivals+=count-left;
+    for(const r of s.regions){r.migrationArrivals=0;r.migrationDepartures=0;}
+    for(const move of moves){
+      const from=s.regions[move.from],to=s.regions[move.to];
+      relocate(from,to,move.count,move.carriers,snapshots[move.from].people);
+      from.migrationDepartures+=move.count;to.migrationArrivals+=move.count;
+    }
+    for(const r of s.regions){
+      const snap=snapshots[r.id];if(!snap.incoming)continue;
+      const remaining=snap.pop-snap.outgoing;
+      for(const key of SKILLS)r.knowledge[key]=clamp((remaining*snap.knowledge[key]+snap.learning[key])/(remaining+snap.incoming));
+    }
+    const moved=sum(moves.map(m=>m.count));
+    if(moved)event(s,'migration',`${moved.toLocaleString('en-US')} people migrate to adjacent regions with less food or water stress.`);
   }
   function conflicts(s){
     for(const r of s.regions){
@@ -138,8 +176,8 @@
       damage(s,r,'conflict',ra);damage(s,other,'conflict',rb);
       const winner=a>b?r:other,loser=a>b?other:r;
       const taken=Math.min(loser.mages,Math.max(1,Math.floor(loser.mages*.15)),sum(loser.people));
-      relocate(loser,winner,taken);loser.mages-=taken;winner.mages+=taken;
-      winner.knowledge.magic=Math.max(winner.knowledge.magic,loser.knowledge.magic*.5);
+      relocate(loser,winner,taken,taken);
+      if(taken>0)winner.knowledge.magic=Math.max(winner.knowledge.magic,loser.knowledge.magic*.5);
       event(s,'conflict',`${r.tribe} clash with ${other.tribe} over magic. ${taken} magic user${taken===1?'':'s'} change allegiance.`,r.id);
     }
   }
@@ -167,6 +205,7 @@
       }
       develop(s,r);delete r._animalFood;delete r._predatorFood;delete r._start;
     }
+    migrate(s);
     conflicts(s);
     for(const r of s.regions)r.mages=Math.min(r.mages,sum(r.people));
     const t=totals(s);
@@ -175,6 +214,6 @@
     if(s.history.length>1&&s.history.at(-1).year%s.historyStride!==0)s.history.pop();
     record(s);return s;
   }
-  function summary(s){const t=totals(s),prev=s.history.at(-2),delta=prev?t.human-prev.human:0;return `Year ${s.year.toLocaleString('en-US')}: ${t.human.toLocaleString('en-US')} humans survive in ${s.regions.filter(r=>sum(r.people)>0).length} inhabited regions. ${delta>=0?'+':''}${delta.toLocaleString('en-US')} humans since the previous chart sample. ${t.mages.toLocaleString('en-US')} carry the rare mutation; ${Object.keys(s.extinct).length} species extinct.`;}
-  return {SPECIES,SKILLS,SEASONS,BIOMES,createWorld,step,totals,sum,summary};
+  function summary(s){const t=totals(s),prev=s.history.at(-2),delta=prev?t.human-prev.human:0,migrated=sum(s.regions.map(r=>r.migrationDepartures??0));return `Year ${s.year.toLocaleString('en-US')}: ${t.human.toLocaleString('en-US')} humans survive in ${s.regions.filter(r=>sum(r.people)>0).length} inhabited regions. ${delta>=0?'+':''}${delta.toLocaleString('en-US')} humans since the previous chart sample. ${t.mages.toLocaleString('en-US')} carry the rare mutation; ${Object.keys(s.extinct).length} species extinct.${migrated?' '+migrated.toLocaleString('en-US')+' people migrated between adjacent regions this year.':''}`;}
+  return {SPECIES,SKILLS,SEASONS,BIOMES,createWorld,step,migrate,totals,sum,summary};
 });
