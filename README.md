@@ -1,0 +1,95 @@
+# Earthfall · a million beginnings
+
+An early playable, deterministic flat-earth isekai survival simulation. Year zero contains exactly **1,000,000 total individuals across humans, hares, deer, wolves and bears combined**, distributed across 37 regions for every seed. All five species start with nonzero populations. All human knowledge, tool sets, shelter capacity and magic users start at zero.
+
+**Open `index.html` directly in a modern browser.** No build, package installation, account, assets, credentials or service is needed. The same files can be served from a GitHub Pages repository root when you choose to deploy. Nothing has been published or deployed. All runtime URLs are relative; the application makes no API/network calls. A Content Security Policy disables outbound connections.
+
+## Play
+
+- Click or tap a hex to inspect its tribe, resources, ages, seasonal weather, wildlife and causes of death.
+- The default rate is **one real second = one simulated year**. Pause, step a year, or choose 5×, 20× or 100×.
+- Choose **Forage**, **Learn** or **Guard** for a selected tribe. This is a deterministic regional rule change, not an LLM agent. Learn accelerates knowledge at increased food demand; Guard reduces predation and improves combat strength; Forage reduces food demand.
+- Change the map overlay between biomes, humans, knowledge, magic and fire. Use +/− to zoom and drag to pan. Mobile pages scroll normally while the map is fitted.
+- Space pauses/resumes outside form controls. Focus the map and use arrow keys to cycle regions; Enter/Space selects. +/− zoom when the map is focused. Native buttons, selects and dialogs also support keyboards and touch.
+- Population and extinction charts include a recent-sample data table. The event chronicle keeps the most recent 120 events. Global extinction years and regional skill discoveries are permanent records.
+- New world accepts an unsigned 32-bit seed. The same seed and same priorities applied at the same simulated years reproduce the same state.
+
+There is no win condition or direct character control. This is an observation sandbox with regional priorities, not an individual-person survival RPG.
+
+## Local time, saving and returning
+
+There is **no live shared server**. Nothing runs while the page is closed. The application stores a timestamp, current simulation state, RNG state, speed, pause state and fractional/unprocessed year debt in browser storage.
+
+On return, elapsed real seconds × saved speed are added to the debt. Each animation frame processes at most 12 years and roughly 8 ms of simulation work, then yields to input and rendering. A progress notice shows pending years. Pause interrupts the replay and stops new time accrual, including while closed. Existing debt remains saved. Resume continues it. A single slow year may exceed the target time budget on old devices.
+
+No approximation replaces elapsed years: the ordinary deterministic transition runs for each year. Large backlogs can take minutes. The safety ceiling is one billion pending years and one billion simulated years; clock gaps beyond that ceiling are clamped. This is a numerical guard, not a practical target. Clock rollback adds no time until the last saved wall-clock timestamp is reached again. Changing the system clock forward advances the local world.
+
+- **Autosave:** every five seconds, plus page hide/close when the browser delivers those events. A crash can lose recent progress; it cannot guarantee delivery of the close event.
+- **Save:** writes a separate manual checkpoint as well as the autosave.
+- **Restore:** replaces active progress with that checkpoint after confirmation. Elapsed time since its timestamp is replayed unless the checkpoint was paused. To preserve an exact scene, pause before saving.
+- **Export / Import:** portable JSON, including clock and pending debt. Import is validated before replacing anything; maximum 5 MB. A long-ago exported running world catches up on import.
+- The manual checkpoint survives New world. An unreadable autosave is protected from automatic overwriting; explicitly Save, Import, or start a New world to replace it.
+- Use **one tab per world**. A storage event from another tab pauses this tab and blocks automatic overwriting. This is a basic conflict guard, not concurrent editing support.
+- Browser storage is tied to its origin/profile, not a GitHub account. Clearing site data erases it. Private browsing and direct `file:` pages may limit or disable storage depending on the browser. Errors are visible; JSON export remains available. A save made on a local file does not automatically move to a hosted page.
+
+## What is actually simulated
+
+`sim.js` is a pure, synchronous model. It uses a seeded 32-bit PRNG and stochastic rounding of cohort counts. It does not use `Math.random`, wall-clock time, browser APIs, prompts, or agents. One step is one year, with four seasonal ecological updates followed by annual aging, births, learning and conflict.
+
+### Humans and resources
+
+Each region contains 101 integer human cohorts (ages 0–100). The initial million is shared by humans and all four animal species, proportionally to the existing seeded regional ecology weights. Counts are rounded down, then remaining individuals go to the largest integer remainders, with ties resolved by region order then species order (humans, hares, deer, wolves, bears). Each regional species count is spread evenly across its initial age range, assigning age remainders youngest first; humans begin at ages 0–55. This allocation consumes no extra random numbers. Food and water are numeric stocks in arbitrary units. Seasonal rain, a regional spring coefficient, temperature, vegetation, fire and wildlife consumption affect availability. Foraging supplies food from year zero; learned hunting removes deer and adds food. Food and water shortfalls cause deaths. Disease prevalence responds to population density, rain, random outbreaks and learned fire/magic. Winter exposure, predators, fire, old age and conflict also remove people.
+
+Deaths occur in a fixed sequence and are attributed to the cause that removed the cohort members. Annual newborns depend on the remaining 18–40 cohorts, assumed half female, food/water sufficiency and disease. Human baseline births use 0.205 births per assumed fertile female per year before modifiers. There are no individual sexes, couples, pregnancies, genetics or family trees. The oldest age cohort dies. Every remaining cohort moves forward one year.
+
+### Wildlife
+
+Hares, deer, wolves and bears have separate integer age cohorts, maturity ages, finite lifespans and resource/capacity-limited births. Hares/deer graze the shared food stock and reduce vegetation. Wolves/bears remove prey; scarcity increases predator mortality. Humans hunt deer. Fire and baseline mortality affect wildlife. Wildlife thirst, infection and thermal exposure are not separate states in this MVP; human disease and water dynamics are more detailed. Wildlife food calculations and feeding allocations are simplified rather than a calorie-conserving food web.
+
+Zero populations have no breeding adults and cannot return. There is no ordinary immigration, recolonization, species creation or hidden population floor; capturing magic users can move people between already inhabited tribes. An empty human region stays empty; global extinction is recorded once.
+
+### Learning and magic
+
+Hunting and fire begin as slow cumulative practice; fire knowledge gates shelter learning, and hunting gates tool learning. Large, well-fed populations learn faster. Priority and collapse modify learning. At 20% knowledge, skills are marked as discovered and shelter/tool production becomes possible. Below that threshold, partial hunting/fire practice already has graduated benefits. Shelter represents how many people can be protected; tools are aggregate equipment sets. There are no placed buildings, cities, construction inventories, agriculture or complex technology trees. Equipment decays and fires damage shelter. A tiny population loses knowledge, and empty regions' knowledge fades.
+
+Mutations arise at approximately 0.000035 per birth (about 1 in 28,571), stochastically rounded. Mutation carriers are an aggregate subset of regional humans; they are not independent agent objects or separate age cohorts. Aggregate human mortality and an additional attrition rate remove carriers. Knowledge of magic grows only where living carriers exist, gradually reducing disease mortality. Neighboring tribes can raid for carriers; tool knowledge, guarding, population and trained magic affect strength and casualties. Combat also reduces carrier counts. Captured carriers move between regional age cohorts; their ages are approximated from the source age distribution, and total humans are conserved by the transfer. Regional tribes have fixed names; there is no diplomacy, persistent territorial conquest or political hierarchy.
+
+### World, sky and weather
+
+37 adjacent hex regions form an invented land disc, with meadow, woodland, steppe, highland and wetland biomes. These are broad resource coefficients, not real geography or a physical flat-earth claim. Each year includes spring, summer, autumn and winter, with rain and temperature variations. Thunderstorms can produce lightning, which can ignite vegetation. Fire damages people, animals, vegetation and shelters and can spread to adjacent regions; rain suppresses it.
+
+The visible sun and moon are **illustrative orbital markers**, not a physically modeled astronomical system. Seasons affect the simulation; day/night, eclipses, tides and moon effects do not. Thunder/rain/lightning are recorded regional weather, not audio or particle effects. No sound is included.
+
+### History and narration
+
+Charts retain the origin and current sample, thinning older points at increasing intervals to stay below 300 samples. They use a linear population scale, so small wildlife populations can be visually dwarfed by hares. The table and census preserve exact displayed counts. The extinction ledger is retained even after an old event rolls out of the chronicle.
+
+The yearly snapshot is a **labeled deterministic summary**, not an LLM. There is no configured LLM service or credential handling in this prototype. Simulation never depends on generated text. Any future narration service should receive read-only snapshots through an optional integration.
+
+## Limitations worth knowing
+
+All quantities and rates are invented, uncalibrated approximations. **This is not a scientific ecological, demographic or historical prediction.** Cohort stochastic rounding is not a binomial sampler. Resource conservation, age-dependent fertility, pathogen transmission, predator diets, seasonal migration and social evolution are simplified. Human fertility uses the last seasonal sufficiency as a rough modifier. Some seeds rapidly lose deer under combined human/predator pressure. Long-term populations can settle into artificial equilibria.
+
+Only 37 regions and five species are modeled. People do not ordinarily migrate between regions. Rare magic is pooled rather than attached to individual ages. There is no player avatar, individual pathfinding, combat animation, map terrain editing, multiplayer, background worker, service worker, cloud sync or live narration. The hosted page itself must be available to load after closing; local-file use needs no server. Static asset caching is left to the browser.
+
+## Tests
+
+With an existing Node 18+ installation, run from this directory:
+
+```sh
+node --test tests/*.test.cjs
+```
+
+No `npm install` or dependency download is needed. Tests cover the exact combined starting million, nonzero species and zero technology across 106 seeds; proportional allocation and seeded determinism; a deterministic 100-year trajectory; age/breeding; shortages/disease; wildlife feeding/predation; seasonal fire spread; discovery and crafted capacity; rare magic/conflict; extinction without spontaneous return; long-run invariants; save/restore RNG fidelity; malformed imports; bounded catch-up; interruption and resaving debt; speed, pause and clock rollback. UI integration tests execute the real scripts and handlers in a small local DOM/storage/clock harness, including selection, chart modes, save/restore, failed storage and import protection.
+
+The Node UI harness is **not a real browser renderer**. It verifies behavior and DOM outputs, not visual layout, touch hardware, browser download prompts or every browser's `file:` storage policy. Those should receive a quick desktop/phone check before you deploy.
+
+## Files
+
+- `index.html`, `style.css`: responsive accessible shell, no external assets or fonts.
+- `sim.js`: deterministic cohort and ecology model, usable in browsers and Node.
+- `storage.js`: versioned save validation and elapsed-time accounting/chunk processing.
+- `app.js`: SVG map/chart rendering, controls, browser persistence and scheduling.
+- `tests/*.test.cjs`: local Node model, storage and UI integration tests.
+
+No deployment configuration is needed beyond selecting this directory as your static site root. Review and publish only when you are ready.

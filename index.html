@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101d20">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file:; style-src 'self' 'unsafe-inline' file:; img-src 'self' data: blob: file:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Earthfall — a million beginnings</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="sim.js"></script><script defer src="storage.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#world-section">Skip to world</a>
+<header class="topbar">
+  <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">◉</span><span>EARTHFALL<small>A MILLION BEGINNINGS</small></span></a>
+  <div class="header-note"><span class="live-dot"></span> LOCAL WORLD <span class="separator">/</span> EARLY PLAYABLE</div>
+  <button id="help-open" class="quiet">Field guide <span aria-hidden="true">↗</span></button>
+</header>
+<main>
+  <section class="intro">
+    <div><p class="eyebrow">THE ISEKAI EXPERIMENT <span>001</span></p><h1>A world without a past.</h1><p class="lede">One million lives across humans and four animal species. An untamed flat earth. See what survives.</p></div>
+    <div class="year-block"><span class="eyebrow">YEAR OF ARRIVAL</span><div><span id="year">0</span><span class="year-unit">YEARS</span></div><span id="era">The first breath</span></div>
+  </section>
+  <section class="toolbar" aria-label="Simulation controls">
+    <div class="play-controls"><button id="pause" class="primary" aria-keyshortcuts="Space">Ⅱ Pause</button><button id="step" title="Advance one year while paused" disabled>+1 year</button><label class="speed-label" for="speed">Speed</label><select id="speed" aria-label="Simulation speed"><option value="1">1× · 1 yr/sec</option><option value="5">5× · 5 yr/sec</option><option value="20">20× · 20 yr/sec</option><option value="100">100× · 100 yr/sec</option></select></div>
+    <div class="save-controls"><button id="save">Save</button><button id="restore">Restore</button><button id="export">Export</button><label class="button" for="import">Import<input id="import" type="file" accept=".json,application/json"></label><button id="new-world" class="quiet">New world</button></div>
+  </section>
+  <div class="status-row"><span id="runtime-status">Running locally · 1 real second = 1 simulated year</span><span id="save-status" role="status">Autosave every 5 seconds</span></div>
+  <div id="catchup" class="catchup" hidden><span class="live-dot"></span><div><strong id="catchup-title">Replaying your local world</strong><p id="catchup-detail"></p></div><progress id="catchup-progress" max="100" value="0" aria-label="Local catch-up progress"></progress></div>
+  <section class="stats" aria-label="World census" id="census"></section>
+  <div class="world-layout" id="world-section">
+    <section class="panel map-panel" aria-labelledby="map-heading">
+      <div class="panel-heading"><div><p class="eyebrow">THE KNOWN DISC</p><h2 id="map-heading">An atlas of beginnings</h2></div><label class="map-layer">View<select id="layer" aria-label="Map overlay"><option value="biome">Biomes</option><option value="population">Humans</option><option value="knowledge">Knowledge</option><option value="magic">Magic</option><option value="fire">Fire</option></select></label></div>
+      <div class="map-stage"><svg id="map" viewBox="0 0 800 690" role="group" aria-label="Disc world. Select a region with touch or click. Use arrow keys to explore." tabindex="0"></svg><div class="map-corner"><span id="sky-label">☀ Sun / ☾ Moon</span><small>Orbital illustration · four seasons per year</small></div></div>
+      <div class="map-footer"><div id="map-legend"><i class="legend-dot green"></i> Living land <i class="legend-dot gold"></i> Selected <i class="legend-dot red"></i> Fire</div><div class="zoom-controls"><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-reset" aria-label="Reset map view">Fit</button></div></div>
+      <p class="hint">Tap a region to explore. Arrow keys move focus. Zoom, then drag the map.</p>
+    </section>
+    <aside class="panel inspector" aria-labelledby="region-name">
+      <div class="region-header"><p class="eyebrow" id="region-biome">REGION 19 · MEADOW</p><h2 id="region-name">Sun Reach</h2><p id="tribe-name"></p></div>
+      <div class="region-pop"><span id="region-pop">0</span><small>humans alive</small><span id="region-mages" class="badge"></span></div>
+      <div class="resource-grid" id="resources"></div>
+      <div class="section-label"><h3>Inherited knowledge</h3><span>practice → mastery</span></div><div id="knowledge"></div>
+      <div class="equipment" id="equipment"></div>
+      <label class="section-label" for="priority"><h3>Tribe priority</h3><span>Your intervention</span></label><select id="priority"><option value="forage">Forage · lower food demand</option><option value="learn">Learn · faster discovery, more food</option><option value="guard">Guard · resist predators and raids</option></select><p class="hint">A regional rule, not an AI agent. Changes affect future simulated years.</p>
+      <details><summary>Life in this region</summary><div id="region-detail"></div></details>
+    </aside>
+  </div>
+  <div class="lower-layout">
+    <section class="panel history-panel"><div class="panel-heading"><div><p class="eyebrow">THE LONG VIEW</p><h2>Life leaves a trace.</h2></div><select id="chart-mode" aria-label="History chart"><option value="human">Humans</option><option value="animals">Wildlife</option><option value="extinct">Extinctions</option></select></div><div id="chart-legend" class="chart-legend"></div><svg id="chart" viewBox="0 0 680 220" role="img" aria-label="Population history"></svg><div id="chart-caption" class="hint"></div><details><summary>History data & extinction ledger</summary><div id="history-data" class="table-scroll"></div></details></section>
+    <section class="panel chronicle"><div class="panel-heading"><div><p class="eyebrow">WITNESS THE WORLD</p><h2>The chronicle</h2></div><span class="badge">RULE-BASED</span></div><p class="snapshot-label">DETERMINISTIC SNAPSHOT · NO LLM CONNECTED</p><p id="snapshot" class="snapshot"></p><label class="event-filter"><input type="checkbox" id="local-events"> Only selected region</label><ol id="events" class="events"></ol><p class="hint">Most recent 120 world events retained. Extinctions remain in the ledger.</p></section>
+  </div>
+  <footer><div><strong>Small rules. Uncertain futures.</strong><p>Approximate cohorts, not scientific realism. Sun and moon are illustrative.</p></div><p>Private to this browser. Time away is replayed locally on return.<br>No live shared server. No external services. <a href="README.md">Read the model notes ↗</a></p></footer>
+</main>
+<dialog id="help"><button class="dialog-close" id="help-close" aria-label="Close field guide">×</button><p class="eyebrow">FIELD GUIDE</p><h2>You are the witness.</h2><p>Exactly one million individuals arrive in total: humans, hares, deer, wolves and bears. Humans begin with no knowledge, shelter or tools. Every second, a year of seasonal survival unfolds. Animals feed, breed and hunt. People age, discover techniques, raise children and sometimes inherit a rare mutation that can be trained as magic.</p><p>Select a region to inspect its resources, age groups, weather and losses. Choose a tribe priority to gently influence its future. Extinction is permanent. Knowledge can disappear with a population collapse.</p><h3>Time keeps its promise</h3><p>This page has no server. While closed, nothing executes. On return, saved elapsed time is replayed in small, pausable batches at the saved speed. Pause also stops accrual while you are away. A large backlog may take time to process.</p><h3>Keep a world</h3><p>Autosave stores this browser’s latest state every 5 seconds and on hide/close. Save creates a separate manual checkpoint; Restore returns to it and replays its elapsed time. Export downloads a portable JSON save. Import replaces the current world after confirmation. Use one open tab per world.</p><h3>Controls</h3><p><kbd>Space</kbd> pause/resume · <kbd>→</kbd> / <kbd>←</kbd> explore regions when map is focused · <kbd>+</kbd> / <kbd>−</kbd> zoom the map · drag to pan when zoomed. All controls also work with touch.</p><p class="hint">This is a toy model with approximate rates and five species. No individual agents, real geography, LLM narration, audio, agriculture or constructed cities. Shelter and tools are aggregate capacity, not placed buildings. Default seed: 20261226.</p></dialog>
+<dialog id="new-dialog"><form id="new-form"><p class="eyebrow">ANOTHER BEGINNING</p><h2>Let the world begin again.</h2><p>Replaces the active autosave. Your manual checkpoint remains. Export first if you want to keep this world.</p><label for="seed">World seed</label><input id="seed" type="number" min="0" max="4294967295" step="1" value="20261226" required><div class="dialog-actions"><button type="button" id="new-cancel">Keep this world</button><button type="submit" class="primary">Begin with 1,000,000 total lives</button></div></form></dialog>
+<noscript>This prototype needs JavaScript enabled. It uses no network services.</noscript>
+</body>
+</html>
