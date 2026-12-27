@@ -113,7 +113,7 @@ test('magic is rare, learnable and provokes conflict between neighboring tribes'
   run(s,25);
   assert.ok(s.events.some(e=>e.kind==='conflict'));
   assert.ok(s.regions.some(r=>r.knowledge.magic>0));
-  const natural=run(S.createWorld(1),40);
+  const natural=run(S.createWorld(1),100);
   assert.ok(natural.regions.some(r=>r.mages>0));
   assert.ok(S.totals(natural).mages<S.totals(natural).human*.01);
 });

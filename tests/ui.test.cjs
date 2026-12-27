@@ -7,9 +7,9 @@ class Element {
  constructor(tag='DIV'){this.tagName=tag.toUpperCase();this.attrs={};this.children=[];this.listeners={};this.value='';this.textContent='';this.innerHTML='';this.open=false;this.files=[];this.classList={toggle(){},add(){},remove(){}};}
  setAttribute(k,v){this.attrs[k]=String(v);}appendChild(e){this.children.push(e);e.parent=this;return e;}replaceChildren(){this.children=[];}
  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}async fire(k,props={}){for(const fn of this.listeners[k]||[])await fn({target:this,preventDefault(){},stopPropagation(){},...props});}
- closest(){return null;}focus(){}showModal(){this.open=true;}close(){this.open=false;}remove(){}click(){return this.fire('click');}getBoundingClientRect(){return {width:800,height:690};}setPointerCapture(){}
+ closest(){return null;}focus(){this.focused=true;}showModal(){this.open=true;}close(){this.open=false;}remove(){}click(){return this.fire('click');}getBoundingClientRect(){return {width:800,height:690};}setPointerCapture(){}
 }
-function boot(saved=null,{unavailable=false}={}){
+function boot(saved=null,{unavailable=false,reducedMotion=false}={}){
  let now=100000,raf;
  const ids=new Map(),html=fs.readFileSync(path.join(root,'index.html'),'utf8');
  for(const m of html.matchAll(/<([a-z][\w-]*)\b[^>]*\bid="([^"]+)"[^>]*>/g)){const e=new Element(m[1]);ids.set(m[2],e);}
@@ -17,8 +17,9 @@ function boot(saved=null,{unavailable=false}={}){
  const document=new Element('document');document.body=new Element('body');document.getElementById=id=>{assert.ok(ids.has(id),'Unknown HTML id: '+id);return ids.get(id);};document.createElementNS=(_,tag)=>new Element(tag);document.createElement=tag=>new Element(tag);
  const map=new Map(saved?[['earthfall.autosave.v1',saved]]:[]),window=new Element('window');
  const localStorage={getItem(k){if(unavailable)throw Error('Blocked');return map.get(k)||null;},setItem(k,v){if(unavailable)throw Error('Blocked');map.set(k,v);}};
+ window.matchMedia=()=>({matches:reducedMotion,addEventListener(){}});
  const context=vm.createContext({document,window,localStorage,console,Date:{now:()=>now},performance:{now:()=>0},requestAnimationFrame:f=>raf=f,setTimeout:f=>{f();return 1;},Blob,URL,confirm:()=>true});
- for(const name of ['sim.js','storage.js','app.js'])vm.runInContext(fs.readFileSync(path.join(root,name),'utf8'),context,{filename:name});
+ for(const name of ['sim.js','storage.js','region-view.js','app.js'])vm.runInContext(fs.readFileSync(path.join(root,name),'utf8'),context,{filename:name});
  return {ids,map,document,window,async frame(ms){now+=ms;raf(now);},click:id=>ids.get(id).fire('click'),get saved(){return P.decode(map.get('earthfall.autosave.v1'));}};
 }
 test('page boots at exactly one million combined, runs, pauses and manually steps',async()=>{
@@ -90,4 +91,80 @@ test('legacy transfer counts render as captives without NaN or fictional migrati
  assert.match(detail,/Migration: 0 arrived, 0 departed/);
  assert.match(detail,/Captives: 7 arrived, 3 departed/);
  assert.doesNotMatch(detail,/NaN|undefined/);assert.doesNotMatch(ui.ids.get('snapshot').textContent,/people migrated/);
+});
+
+const descendants=e=>[e,...e.children.flatMap(descendants)];
+const samples=ui=>descendants(ui.ids.get('region-scene')).filter(e=>e.attrs['data-sample']);
+test('region entry, animation and exit are read-only and keep the exact regional census visible',async()=>{
+ const ui=boot();await ui.click('pause');await ui.click('save');const before=ui.saved.world;
+ await ui.click('enter-region');assert.equal(ui.ids.get('atlas-view').hidden,true);assert.equal(ui.ids.get('region-view').hidden,false);
+ assert.ok(ui.ids.get('back-atlas').focused);assert.match(ui.ids.get('sample-note').textContent,/sample/i);
+ assert.ok(samples(ui).length>0&&samples(ui).length<=44);
+ const r=before.regions[18],census=ui.ids.get('region-census').innerHTML;
+ for(const n of [S.sum(r.people),...Object.values(r.animals).map(S.sum)])assert.ok(census.includes(n.toLocaleString('en-US')));
+ const paused=samples(ui).map(e=>e.attrs.transform);await ui.frame(400);assert.deepEqual(samples(ui).map(e=>e.attrs.transform),paused);
+ await ui.click('save');assert.deepEqual(ui.saved.world,before);
+ await ui.click('pause');await ui.frame(100);const a=samples(ui).map(e=>e.attrs.transform);await ui.frame(100);assert.notDeepEqual(samples(ui).map(e=>e.attrs.transform),a);
+ await ui.click('save');assert.deepEqual(ui.saved.world,before,'sub-year animation must not advance or mutate simulation');
+ await ui.document.fire('keydown',{key:'Escape'});assert.equal(ui.ids.get('atlas-view').hidden,false);assert.ok(ui.ids.get('enter-region').focused);
+});
+
+test('touch-compatible buttons navigate regions, retain pause/step controls and reset on new world',async()=>{
+ const ui=boot();await ui.click('enter-region');const name=ui.ids.get('region-view-title').textContent;
+ await ui.click('region-next');assert.notEqual(ui.ids.get('region-view-title').textContent,name);
+ await ui.click('region-prev');assert.equal(ui.ids.get('region-view-title').textContent,name);
+ await ui.frame(1000);assert.equal(ui.ids.get('year').textContent,'1');
+ await ui.click('pause');await ui.click('step');assert.equal(ui.ids.get('year').textContent,'2');
+ await ui.click('back-atlas');assert.equal(ui.ids.get('region-view').hidden,true);
+ await ui.ids.get('map').fire('keydown',{key:'Enter'});assert.equal(ui.ids.get('region-view').hidden,false);
+ ui.ids.get('seed').value='123';await ui.ids.get('new-form').fire('submit');assert.equal(ui.ids.get('region-view').hidden,true);
+});
+
+test('legacy empty regions show no ghosts and weather effects follow stored state',async()=>{
+ const s=S.createWorld(42),r=s.regions[18];
+ for(const ages of [r.people,...Object.values(r.animals)])ages.fill(0);
+ r.fire=.6;r.weather.rain=1.1;r.weather.lightning=true;
+ const c=P.createClock(100000);c.paused=true;
+ const ui=boot(P.encode(s,c));await ui.click('enter-region');assert.equal(samples(ui).length,0);
+ assert.match(ui.ids.get('scene-summary').textContent,/No living/i);
+ assert.ok(descendants(ui.ids.get('region-scene')).some(e=>e.attrs['data-effect']==='fire'));
+ assert.ok(descendants(ui.ids.get('region-scene')).some(e=>e.attrs['data-effect']==='rain'));
+ assert.doesNotMatch(ui.ids.get('region-census').innerHTML,/NaN|undefined/);
+ await ui.click('region-next');assert.ok(samples(ui).length>0);
+ assert.ok(!descendants(ui.ids.get('region-scene')).some(e=>e.attrs['data-effect']));
+});
+
+test('magic stays visible on a burning atlas region and sampled carriers are labeled in region view',async()=>{
+ const s=S.createWorld(42),r=s.regions[18];r.mages=3;r.knowledge.magic=.5;r.fire=.5;r.priority='guard';
+ const c=P.createClock(100000);c.paused=true;const ui=boot(P.encode(s,c));
+ const hex=descendants(ui.ids.get('map')).find(e=>e.attrs['data-region']==='18');
+ assert.ok(descendants(hex).some(e=>e.textContent.includes('✧')),'fire must not hide magic indicator');
+ await ui.click('enter-region');assert.equal(samples(ui).filter(e=>e.attrs['data-mage']==='true').length,3);
+ assert.match(ui.ids.get('region-census').innerHTML,/3.*magic/s);assert.match(ui.ids.get('magic-reaction').textContent,/defen|protect/i);
+ ui.ids.get('priority').value='learn';await ui.ids.get('priority').fire('change');assert.match(ui.ids.get('magic-reaction').textContent,/peaceful|lore/i);
+});
+
+test('reduced motion and the motion toggle freeze samples without changing the year rate',async()=>{
+ const ui=boot(null,{reducedMotion:true});await ui.click('enter-region');const a=samples(ui).map(e=>e.attrs.transform);
+ await ui.frame(300);assert.deepEqual(samples(ui).map(e=>e.attrs.transform),a);assert.equal(ui.ids.get('motion-toggle').attrs['aria-pressed'],'false');
+ await ui.click('motion-toggle');await ui.frame(200);assert.notDeepEqual(samples(ui).map(e=>e.attrs.transform),a);
+ await ui.click('motion-toggle');const b=samples(ui).map(e=>e.attrs.transform);await ui.frame(100);assert.deepEqual(samples(ui).map(e=>e.attrs.transform),b);
+ await ui.frame(400);assert.equal(ui.ids.get('year').textContent,'1');
+});
+
+test('view navigation and animation cadence leave multi-year replay identical to atlas-only play',async()=>{
+ const s=S.createWorld(42);for(let i=0;i<75;i++)S.step(s);
+ const c=P.createClock(100000),raw=P.encode(s,c),atlas=boot(raw),region=boot(raw);
+ await region.click('enter-region');
+ for(let year=0;year<5;year++){
+  await atlas.frame(1000);
+  for(let frame=0;frame<10;frame++)await region.frame(100);
+  await region.click('region-next');
+ }
+ await atlas.click('save');await region.click('save');assert.deepEqual(region.saved.world,atlas.saved.world);
+ const expected=structuredClone(s);for(let i=0;i<5;i++)S.step(expected);assert.deepEqual(region.saved.world,expected);
+ const restored=P.encode(S.createWorld(17),P.createClock(105000));
+ region.ids.get('import').files=[{size:restored.length,text:async()=>restored}];await region.ids.get('import').fire('change');
+ assert.equal(region.ids.get('region-view').hidden,true);assert.equal(samples(region).length,0);
+ await region.click('enter-region');assert.match(region.ids.get('scene-weather').textContent,/Arrival/);
 });

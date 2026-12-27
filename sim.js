@@ -102,10 +102,19 @@
       k[key]=clamp(k[key]+growth-(pop<800?.006:0));
       if(k[key]>=.2&&!r.discovered.includes(key)){r.discovered.push(key);event(s,'discovery',`${r.tribe} learn ${key}.`,r.id);}
     }
-    // Approximate mutation birth sampling; never materializes a population.
-    const mutations=rounded(s,r.births*.000035);
-    r.mages=Math.min(pop,rounded(s,r.mages*.965)+mutations);
-    if(mutations>0&&k.magic===0)event(s,'mutation',`A child of ${r.name} bends the ordinary. Magic can now be studied.`,r.id);
+    // A seed-derived onset opens in years 50–90; no extra saved fields or RNG
+    // draws are needed to recover it in v1 saves. Opportunities remain open later.
+    const onset=50+((Math.imul(s.seed^0x9e3779b9,0x85ebca6b)>>>0)%41);
+    r.mages=Math.min(pop,rounded(s,r.mages*.965));
+    if(s.year>=onset){
+      const available=pop-r.mages;
+      const mutations=Math.min(available,r.births,rounded(s,r.births*.000035));
+      // Latent talent may awaken in any non-carrier, even without newborns.
+      // At most one such awakening per region/year; no population is added.
+      const awakened=Math.min(available-mutations,rounded(s,Math.min(.35,(available-mutations)*.00002)));
+      if(mutations+awakened>0&&r.mages===0)event(s,'awakening',`Magic awakens among the ${r.tribe}. Living carriers can study it; neighbors may seek their lore or raid for them.`,r.id);
+      r.mages+=mutations+awakened;
+    }
     if(r.mages>0)k.magic=clamp(k.magic+(.006+random(s)*.012)*learn);
     else k.magic*=.99;
     if(k.magic>=.2&&!r.discovered.includes('magic')){r.discovered.push('magic');event(s,'discovery',`${r.tribe} learn to teach their rare magic users.`,r.id);}
@@ -166,11 +175,16 @@
   }
   function conflicts(s){
     for(const r of s.regions){
-      if(!sum(r.people))continue;
+      if(!sum(r.people)||r.priority==='guard')continue;
       const candidates=r.neighbors.map(i=>s.regions[i]).filter(n=>n.mages>0&&sum(n.people)>0);
       if(!candidates.length||random(s)>.055)continue;
       const other=candidates[Math.floor(random(s)*candidates.length)];
-      const a=sum(r.people)*(1+r.knowledge.tools+(r.priority==='guard'?.5:0)+r.knowledge.magic*r.mages*.01);
+      if(r.priority==='learn'){
+        const gain=Math.max(0,other.knowledge.magic-r.knowledge.magic)*.08;
+        if(gain>0){r.knowledge.magic=clamp(r.knowledge.magic+gain);event(s,'exchange',`${r.tribe} exchange magic lore with ${other.tribe}; no people change allegiance.`,r.id);}
+        continue;
+      }
+      const a=sum(r.people)*(1+r.knowledge.tools+r.knowledge.magic*r.mages*.01);
       const b=sum(other.people)*(1+other.knowledge.tools+(other.priority==='guard'?.7:0)+other.knowledge.magic*other.mages*.01);
       const ra=clamp(b/Math.max(1,a)*.012,.003,.06),rb=clamp(a/Math.max(1,b)*.012,.003,.06);
       damage(s,r,'conflict',ra);damage(s,other,'conflict',rb);
@@ -214,6 +228,6 @@
     if(s.history.length>1&&s.history.at(-1).year%s.historyStride!==0)s.history.pop();
     record(s);return s;
   }
-  function summary(s){const t=totals(s),prev=s.history.at(-2),delta=prev?t.human-prev.human:0,migrated=sum(s.regions.map(r=>r.migrationDepartures??0));return `Year ${s.year.toLocaleString('en-US')}: ${t.human.toLocaleString('en-US')} humans survive in ${s.regions.filter(r=>sum(r.people)>0).length} inhabited regions. ${delta>=0?'+':''}${delta.toLocaleString('en-US')} humans since the previous chart sample. ${t.mages.toLocaleString('en-US')} carry the rare mutation; ${Object.keys(s.extinct).length} species extinct.${migrated?' '+migrated.toLocaleString('en-US')+' people migrated between adjacent regions this year.':''}`;}
+  function summary(s){const t=totals(s),prev=s.history.at(-2),delta=prev?t.human-prev.human:0,migrated=sum(s.regions.map(r=>r.migrationDepartures??0));return `Year ${s.year.toLocaleString('en-US')}: ${t.human.toLocaleString('en-US')} humans survive in ${s.regions.filter(r=>sum(r.people)>0).length} inhabited regions. ${delta>=0?'+':''}${delta.toLocaleString('en-US')} humans since the previous chart sample. ${t.mages.toLocaleString('en-US')} are living magic carriers; ${Object.keys(s.extinct).length} species extinct.${migrated?' '+migrated.toLocaleString('en-US')+' people migrated between adjacent regions this year.':''}`;}
   return {SPECIES,SKILLS,SEASONS,BIOMES,createWorld,step,migrate,totals,sum,summary};
 });

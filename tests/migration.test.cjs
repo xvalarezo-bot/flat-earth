@@ -105,7 +105,7 @@ test('migration chooses the least stressed eligible neighbor with stable ties',(
 });
 
 test('a clash with no captives cannot transfer the losing tribe\'s magic knowledge',()=>{
- const s=S.createWorld(9);
+ const s=S.createWorld(6); // Triggers a zero-captive clash under the awakening rules.
  for(const r of s.regions){r.people.fill(0);r.mages=0;}
  const a=s.regions[0],b=s.regions[1];
  a.people[60]=500;a.knowledge.magic=1;

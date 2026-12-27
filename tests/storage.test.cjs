@@ -45,3 +45,13 @@ test('large offline gaps preserve debt while respecting the numeric safety ceili
  assert.equal(c.debt,P.MAX_YEARS);assert.equal(P.drain(s,c,4),4);assert.equal(c.debt,P.MAX_YEARS-4);
  s.year=P.MAX_YEARS-1;c.debt=100;assert.equal(P.drain(s,c,4),1);assert.equal(c.paused,true);assert.equal(s.year,P.MAX_YEARS);
 });
+
+test('normal-speed year boundaries are independent of 100 ms frame cadence',()=>{
+ const a=S.createWorld(42),b=S.createWorld(42),ac=P.createClock(0),bc=P.createClock(0);
+ for(let second=1;second<=5;second++){
+  P.accrue(ac,second*1000);P.drain(a,ac);
+  for(let frame=1;frame<=10;frame++){P.accrue(bc,(second-1)*1000+frame*100);P.drain(b,bc);}
+  assert.equal(b.year,second,'ten tenths must complete one year');assert.equal(bc.debt,0);
+ }
+ assert.deepEqual(b,a);
+});

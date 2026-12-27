@@ -1,12 +1,15 @@
 (function(){
  'use strict';
- const S=FlatSim,P=FlatSave,$=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
+ const S=FlatSim,P=FlatSave,V=FlatRegionView,$=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
  const AUTO='earthfall.autosave.v1',MANUAL='earthfall.checkpoint.v1';
  const fmt=n=>Math.round(n).toLocaleString('en-US'),compact=n=>n>=1e6?(n/1e6).toFixed(2)+'m':n>=1000?(n/1000).toFixed(n>=100000?0:1)+'k':fmt(n),pct=n=>Math.round(n*100)+'%';
  const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  let world=S.createWorld(),clock=P.createClock(Date.now()),selected=18,layer='biome',zoom=1,pan={x:0,y:0},drag=null,suppressClick=false;
  let lastRender=-1,lastSave=Date.now(),lastFrame=0,backlogPeak=0,storageBlocked=false,protectAutosave=false;
  const regionNodes=[];
+ const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+ let regionOpen=false,motionEnabled=!reducedMotion?.matches,visualSeconds=0,lastVisualFrame=null,sceneModel=null;
+ const sampleNodes=new Map(),rainNodes=[],fireNodes=[];
  function status(text,error=false){if(!error&&storageBlocked){text+=' · Browser storage unavailable/full. Export to keep this world.';error=true;}else if(!error&&protectAutosave){text+=' · Unsaved: autosave is protected. Export to keep this world.';error=true;}$('save-status').textContent=text;$('save-status').classList.toggle('error',error);}
  try{const raw=localStorage.getItem(AUTO);if(raw){const data=P.decode(raw);world=data.world;clock=data.clock;status('Local world restored');}}
  catch(e){protectAutosave=true;status('Saved world could not be read. Autosave protected; import a backup or start a new world.',true);}
@@ -51,7 +54,7 @@
    const count=textEl(g,0,20,'',{'text-anchor':'middle',fill:'#d4e2cc','font-size':7});
    const indicator=textEl(g,24,-12,'',{'text-anchor':'middle',fill:'#ffdea0','font-size':12});
    g.addEventListener('click',()=>{if(!suppressClick)selectRegion(r.id);});
-   g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();selectRegion(r.id);}});
+   g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();selectRegion(r.id);if(e.key==='Enter')setRegionView(true);}});
    regionNodes.push({g,title,hex,art,name,count,indicator});
   }
   const orbit=svgEl('g',{'aria-hidden':'true'},svg);sun=svgEl('g',{},orbit);
@@ -76,7 +79,8 @@
    const label=`${r.name}, ${S.BIOMES[r.biome].name}, ${fmt(pop)} humans, ${r.mages} magic users${r.fire>.1?', burning':''}`;
    n.g.setAttribute('aria-label',label);n.title.textContent=label;
    n.count.textContent=layer==='knowledge'?pct(k):layer==='magic'?fmt(r.mages)+' magic':layer==='fire'?pct(r.fire)+' fire':compact(pop)+' souls';
-   n.indicator.textContent=r.fire>.15?'♨':r.mages>0?'✧':pop===0?'†':'';
+   n.indicator.textContent=[r.fire>.15?'♨':'',r.mages>0?'✧':'',pop===0?'†':''].filter(Boolean).join(' ');
+   n.indicator.setAttribute('x',r.fire>.15&&r.mages>0?17:24);
   }
  }
  function bar(label,value,display,danger=false){return `<div><div class="resource-label">${label}<b>${display}</b></div><div class="meter"><span class="${danger?'danger':''}" style="width:${Math.max(0,Math.min(100,value*100))}%"></span></div></div>`;}
@@ -91,6 +95,72 @@
   const migrationArrivals=r.migrationArrivals??0,migrationDepartures=r.migrationDepartures??0;
   const ages=[['Children · 0–17',S.sum(r.people.slice(0,18))],['Adults · 18–54',S.sum(r.people.slice(18,55))],['Elders · 55–100',S.sum(r.people.slice(55))]];
   $('region-detail').innerHTML=`<p>${fmt(r.births)} births last year. Migration: ${fmt(migrationArrivals)} arrived, ${fmt(migrationDepartures)} departed. Captives: ${fmt(r.arrivals-migrationArrivals)} arrived, ${fmt(r.departures-migrationDepartures)} departed. Food reserve: ${fmt(r.food)} units; water: ${fmt(r.water)} units. Green cover: ${pct(r.vegetation)}.</p><table class="mini-table"><caption>Age cohorts</caption><tbody>${ages.map(([k,n])=>`<tr><th>${k}</th><td>${fmt(n)}</td></tr>`).join('')}</tbody></table><table class="mini-table"><caption>Deaths last year (sequential causes)</caption><tbody>${Object.entries(r.losses).map(([k,n])=>`<tr><th>${esc(k)}</th><td>${fmt(n)}</td></tr>`).join('')||'<tr><td>No year completed yet</td></tr>'}</tbody></table><table class="mini-table"><caption>Regional wildlife</caption><tbody>${Object.entries(r.animals).map(([k,a])=>`<tr><th>${S.SPECIES[k].label}</th><td>${fmt(S.sum(a))}</td></tr>`).join('')}</tbody></table><table class="mini-table"><caption>Last simulated year · weather</caption><thead><tr><th>Season</th><th>°C</th><th>Rain index</th><th>Sky</th></tr></thead><tbody>${r.seasons.map(w=>`<tr><th>${w.name}</th><td>${Math.round(w.temperature)}</td><td>${w.rain.toFixed(2)}</td><td>${w.lightning?'Lightning':w.thunder?'Thunder':w.rain>.5?'Rain':'Dry'}</td></tr>`).join('')||'<tr><td colspan="4">Awaiting the first spring</td></tr>'}</tbody></table>`;
+  $('enter-region').textContent='Enter '+r.name+' ↗';
+  if(regionOpen)renderScene();
+ }
+ function setRegionView(open,focus=true){
+  regionOpen=open;$('atlas-view').hidden=open;$('region-view').hidden=!open;$('enter-region').hidden=open;
+  $('enter-region').setAttribute('aria-expanded',open);
+  drag=null;
+  if(open)renderScene();
+  else{sceneModel=null;sampleNodes.clear();rainNodes.length=0;fireNodes.length=0;$('region-scene').replaceChildren();}
+  if(focus)$(open?'back-atlas':'enter-region').focus();
+ }
+ function drawRepresentative(p,g){
+  const color=S.SPECIES[p.species].color;
+  svgEl('ellipse',{cx:0,cy:9,rx:p.species==='human'?8:13,ry:3,fill:'#0b2628',opacity:.35},g);
+  if(p.mage){svgEl('circle',{cx:0,cy:-6,r:17,fill:'#ba89e9',opacity:.18,stroke:'#deb6ff','stroke-width':2},g);textEl(g,0,-27,'✧',{'text-anchor':'middle',fill:'#edcaff','font-size':17});}
+  if(p.species==='human'){
+   svgEl('circle',{cx:0,cy:-17,r:4,fill:color},g);
+   svgEl('path',{d:'M0 -11v12m0 -8l-7 6m7 -6l7 6M0 1l-5 9m5 -9l5 9',fill:'none',stroke:color,'stroke-width':3,'stroke-linecap':'round'},g);
+   if(p.mage)svgEl('path',{d:'M-2 -10l-8 14h18L2 -10',fill:'#bb92e2'},g);
+  }else{
+   const small=p.species==='hare',bear=p.species==='bear';
+   svgEl('ellipse',{cx:0,cy:0,rx:small?8:bear?15:13,ry:small?5:bear?9:7,fill:color},g);
+   svgEl('circle',{cx:small?7:12,cy:-6,r:small?4:5,fill:color},g);
+   svgEl('path',{d:small?'M6 -8l-2 -10m6 10l2 -9':p.species==='deer'?'M13 -9l-3 -11m2 5l-5 -3m7 5l5 -7':p.species==='wolf'?'M9 -9l1 -7 5 6M-11 -1l-9 -7': 'M9 -9v-4m7 4v-4',stroke:color,'stroke-width':3,fill:'none','stroke-linecap':'round'},g);
+   svgEl('path',{d:small?'M-4 3l-4 5M5 3l3 5':'M-8 3v8m6 -8v8m9 -8v8m5 -8v8',stroke:color,'stroke-width':2,fill:'none'},g);
+  }
+ }
+ function renderScene(){
+  const r=world.regions[selected],svg=$('region-scene');sceneModel=V.sampleRegion(world,selected);
+  svg.replaceChildren();sampleNodes.clear();rainNodes.length=0;fireNodes.length=0;
+  $('region-view-title').textContent=r.name+' · '+S.BIOMES[r.biome].name;
+  $('sample-note').textContent='Visual samples of aggregate cohorts, not additional simulated beings. Exact living counts below; magic users are included in humans.';
+  $('region-census').innerHTML=Object.entries(sceneModel.counts).map(([k,n])=>`<div style="--species:${S.SPECIES[k].color}"><dt>${S.SPECIES[k].label} · exact</dt><dd>${fmt(n)}<small>${sceneModel.representatives.filter(p=>p.species===k).length} samples shown</small></dd></div>`).join('')+`<div style="--species:#c5a4ec"><dt>Carriers · included in humans</dt><dd>${fmt(r.mages)}<small>magic users · purple halos</small></dd></div>`;
+  $('magic-reaction').textContent=sceneModel.reaction;
+  $('scene-weather').textContent=`${world.year?'Year '+fmt(world.year)+' · latest conditions (winter)':'Arrival conditions'} · Rain ${r.weather.rain.toFixed(2)} · Fire ${pct(r.fire)}${r.weather.lightning?' · Lightning recorded':''}`;
+  const activity=V.frame(sceneModel,visualSeconds),hunting=activity.some(p=>p.activity==='hunting');
+  $('scene-summary').textContent=(sceneModel.representatives.length?`${sceneModel.representatives.length} visual samples. ${r.fire>.1?'Fleeing fire.':hunting?'Hunting and fleeing loops.':'Roaming and foraging.'} `:'No living humans or animals in this region. ')+ 'Illustrative motion, not individual encounters or kills. Sample sizes are capped, not population proportions. Counts change only on simulated years.';
+  svg.setAttribute('aria-label',`${r.name}: ${Object.entries(sceneModel.counts).map(([k,n])=>fmt(n)+' '+S.SPECIES[k].label.toLowerCase()).join(', ')}; ${fmt(r.mages)} magic users included in humans. Visual samples only.`);
+  svgEl('rect',{width:800,height:500,fill:S.BIOMES[r.biome].color},svg);
+  svgEl('path',{d:'M0 90Q170 20 370 100T800 60V0H0Z',fill:'#1c3b3c',opacity:.6},svg);
+  svgEl('path',{d:'M0 430Q130 380 300 440T800 410V500H0Z',fill:'#153c3c',opacity:.4},svg);
+  // Fixed terrain marks are decoration, unrelated to simulated inventory.
+  for(let i=0;i<12;i++){const x=30+(i*137)%740,y=90+(i*89)%360;
+   if(r.biome===1)svgEl('path',{d:`M${x} ${y}l-12 25h24z`,fill:'#224d40',opacity:.65},svg);
+   else svgEl('path',{d:`M${x} ${y}l4 -9m-4 9l-5 -5`,stroke:'#c6d3a4','stroke-width':2,opacity:.3},svg);
+  }
+  for(const p of sceneModel.representatives){
+   const g=svgEl('g',{'data-sample':p.id,'data-mage':p.mage,'aria-hidden':'true'},svg);drawRepresentative(p,g);
+   const title=svgEl('title',{},g);title.textContent=S.SPECIES[p.species].label+(p.mage?' · sampled magic carrier':'')+' · visual sample';
+   const label=textEl(g,0,24,'',{'text-anchor':'middle',fill:'#fff0cf','font-size':9});sampleNodes.set(p.id,{g,label});
+  }
+  if(r.fire>0)for(let i=0;i<Math.ceil(r.fire*12);i++){
+   const g=svgEl('g',{'data-effect':'fire','aria-hidden':'true'},svg);
+   svgEl('path',{d:'M-10 5Q-17 -9 0 -30Q-4 -12 9 -18Q21 9 -10 5',fill:'#f4a34e',opacity:.8},g);
+   svgEl('path',{d:'M-4 4Q-9 -4 2 -16Q12 7 -4 4',fill:'#ffe1a0'},g);fireNodes.push(g);
+  }
+  if(r.weather.rain>.05)for(let i=0;i<Math.ceil(r.weather.rain*25);i++)rainNodes.push(svgEl('path',{'data-effect':'rain',d:'M0 0l-5 15',stroke:'#c7e4ed','stroke-width':1.5,opacity:.5,'aria-hidden':'true'},svg));
+  // A static bolt indicates recorded lightning without introducing flashes.
+  if(r.weather.lightning)svgEl('path',{d:'M727 15l-16 23h12l-13 24 29 -31h-13l14 -16Z',fill:'#f6dfab','aria-hidden':'true'},svg);
+  animateScene();
+ }
+ function animateScene(){
+  if(!regionOpen||!sceneModel)return;
+  for(const p of V.frame(sceneModel,visualSeconds)){const n=sampleNodes.get(p.id);n.g.setAttribute('transform',`translate(${p.x.toFixed(2)} ${p.y.toFixed(2)})`);n.g.setAttribute('data-activity',p.activity);n.label.textContent=p.activity==='hunting'?'hunt':p.activity==='fleeing'?'flee':'';}
+  rainNodes.forEach((n,i)=>n.setAttribute('transform',`translate(${20+(i*67)%780} ${(i*97+visualSeconds*150)%500})`));
+  fireNodes.forEach((n,i)=>n.setAttribute('transform',`translate(${50+(i*193)%700} ${120+(i*83)%340}) scale(1 ${1+Math.sin(visualSeconds*6+i)*.15})`));
  }
  function renderCensus(){const t=S.totals(world),first=world.history[0];
   $('census').innerHTML=Object.entries(S.SPECIES).map(([k,d])=>`<article class="stat" style="--species:${d.color}"><div class="stat-label">${d.label}<span aria-hidden="true">${k==='human'?'◈':'◇'}</span></div><span class="stat-number">${fmt(t[k])}</span><span class="stat-note">${world.extinct[k]!==undefined?'Extinct · year '+fmt(world.extinct[k]):(t[k]>=first[k]?'+':'')+pct((t[k]-first[k])/Math.max(1,first[k]))+' since arrival'}</span></article>`).join('');
@@ -119,13 +189,21 @@
  function renderControls(){
   $('pause').textContent=clock.paused?'▶ Resume':'Ⅱ Pause';$('pause').setAttribute('aria-pressed',clock.paused);$('step').disabled=!clock.paused||world.year>=P.MAX_YEARS;$('speed').value=String(clock.speed);
   $('runtime-status').textContent=clock.paused?'Paused · time away will not accrue':`Running locally · ${clock.speed} simulated year${clock.speed===1?'':'s'} / real second`;
+  $('motion-toggle').setAttribute('aria-pressed',motionEnabled);
+  $('motion-toggle').textContent=motionEnabled?'Pause illustration':'Animate samples';
   const pending=Math.floor(clock.debt);$('catchup').hidden=pending<2;
   if(pending>=2){backlogPeak=Math.max(backlogPeak,clock.debt);$('catchup-title').textContent=clock.paused?'Local catch-up paused':'Replaying elapsed time locally';$('catchup-detail').textContent=fmt(pending)+' years remain. '+(clock.paused?'Resume when ready.':'You can pause at any time.');$('catchup-progress').value=Math.min(100,Math.max(0,(1-clock.debt/Math.max(1,backlogPeak))*100));}
   else backlogPeak=0;
  }
  function render(){lastRender=world.year;$('year').textContent=fmt(world.year);$('era').textContent=world.year===0?'The first breath':world.year<25?'The unremembered years':world.year<100?'The first generations':'The long inheritance';renderCensus();renderMap();renderRegion();renderChart();renderEvents();$('snapshot').textContent=S.summary(world);renderControls();}
  function togglePause(){P.accrue(clock,Date.now());clock.paused=!clock.paused;persist();renderControls();}
- function replaceWorld(data){world=data.world;clock=data.clock;P.accrue(clock,Date.now());backlogPeak=clock.debt;protectAutosave=false;buildMap();render();persist();}
+ function replaceWorld(data){setRegionView(false,false);visualSeconds=0;world=data.world;clock=data.clock;P.accrue(clock,Date.now());backlogPeak=clock.debt;protectAutosave=false;buildMap();render();persist();}
+ $('enter-region').addEventListener('click',()=>setRegionView(true));
+ $('back-atlas').addEventListener('click',()=>setRegionView(false));
+ $('region-prev').addEventListener('click',()=>selectRegion(selected-1));
+ $('region-next').addEventListener('click',()=>selectRegion(selected+1));
+ $('motion-toggle').addEventListener('click',()=>{motionEnabled=!motionEnabled;renderControls();});
+ reducedMotion?.addEventListener('change',e=>{motionEnabled=!e.matches;renderControls();});
  $('pause').addEventListener('click',togglePause);
  $('speed').addEventListener('change',()=>{P.accrue(clock,Date.now());clock.speed=Number($('speed').value);persist();renderControls();});
  $('step').addEventListener('click',()=>{if(!clock.paused||world.year>=P.MAX_YEARS)return;S.step(world);clock.debt=Math.max(0,clock.debt-1);persist();render();});
@@ -140,16 +218,19 @@
  $('new-form').addEventListener('submit',e=>{e.preventDefault();const seed=Number($('seed').value);if(!Number.isInteger(seed)||seed<0||seed>4294967295)return;replaceWorld({world:S.createWorld(seed),clock:P.createClock(Date.now())});$('new-dialog').close();status('One million humans and animals combined · seed '+seed);});
  $('help-open').addEventListener('click',()=>$('help').showModal());$('help-close').addEventListener('click',()=>$('help').close());
  $('zoom-in').addEventListener('click',()=>setZoom(zoom+.3));$('zoom-out').addEventListener('click',()=>setZoom(zoom-.3));$('zoom-reset').addEventListener('click',()=>setZoom(1));
- $('map').addEventListener('keydown',e=>{let handled=true;if(e.key==='ArrowRight'||e.key==='ArrowDown')selectRegion(selected+1,true);else if(e.key==='ArrowLeft'||e.key==='ArrowUp')selectRegion(selected-1,true);else if(e.key==='+')setZoom(zoom+.3);else if(e.key==='-')setZoom(zoom-.3);else handled=false;if(handled)e.preventDefault();});
+ $('map').addEventListener('keydown',e=>{let handled=true;if(e.key==='ArrowRight'||e.key==='ArrowDown')selectRegion(selected+1,true);else if(e.key==='ArrowLeft'||e.key==='ArrowUp')selectRegion(selected-1,true);else if(e.key==='Enter')setRegionView(true);else if(e.key==='+')setZoom(zoom+.3);else if(e.key==='-')setZoom(zoom-.3);else handled=false;if(handled)e.preventDefault();});
  $('map').addEventListener('pointerdown',e=>{if(zoom<=1)return;drag={x:e.clientX,y:e.clientY,panX:pan.x,panY:pan.y,id:e.pointerId,moved:false};});
  $('map').addEventListener('pointermove',e=>{if(!drag)return;const rect=$('map').getBoundingClientRect(),scale=800/rect.width,dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>5){drag.moved=true;$('map').setPointerCapture(e.pointerId);$('map').classList.add('dragging');}if(drag.moved){pan={x:Math.max(-400,Math.min(400,drag.panX+dx*scale)),y:Math.max(-345,Math.min(345,drag.panY+dy*scale))};transformMap();}});
  function endDrag(){if(!drag)return;suppressClick=drag.moved;drag=null;$('map').classList.remove('dragging');setTimeout(()=>{suppressClick=false;},0);}
  $('map').addEventListener('pointerup',endDrag);$('map').addEventListener('pointercancel',endDrag);
  document.addEventListener('keydown',e=>{if(e.code==='Space'&&!e.repeat&&!['INPUT','SELECT','BUTTON','TEXTAREA','SUMMARY','A'].includes(e.target.tagName)&&!e.target.closest('[role="button"]')&&!$('help').open&&!$('new-dialog').open){e.preventDefault();togglePause();}});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&regionOpen&&!$('help').open&&!$('new-dialog').open){e.preventDefault();setRegionView(false);}});
  window.addEventListener('pagehide',()=>persist());document.addEventListener('visibilitychange',()=>{if(document.hidden)persist();else{P.accrue(clock,Date.now());backlogPeak=Math.max(backlogPeak,clock.debt);}});
  window.addEventListener('storage',e=>{if(e.key===AUTO){clock.paused=true;protectAutosave=true;status('Another tab changed this world. This tab paused; close it or export before continuing.',true);renderControls();}});
- buildMap();render();
+ setRegionView(false,false);buildMap();render();
  function tick(now){
+  const elapsed=lastVisualFrame===null?0:Math.max(0,Math.min(.1,(now-lastVisualFrame)/1000));lastVisualFrame=now;
+  if(regionOpen&&motionEnabled&&!clock.paused&&!document.hidden)visualSeconds+=elapsed;
   P.accrue(clock,Date.now());
   // 12 years AND an ~8 ms budget; yields to input and paint between batches.
   const start=performance.now();let years=0;
@@ -157,6 +238,7 @@
   if(now-lastFrame>180){if(lastRender!==world.year)render();else renderControls();lastFrame=now;}
   const angle=(world.year+(clock.paused?0:clock.debt%1))*.6;
   sun.setAttribute('transform',`translate(${400+Math.cos(angle)*291},${345+Math.sin(angle)*291})`);moon.setAttribute('transform',`translate(${400-Math.cos(angle)*291},${345-Math.sin(angle)*291})`);
+  animateScene();
   if(Date.now()-lastSave>=5000&&!storageBlocked){persist();lastSave=Date.now();}
   requestAnimationFrame(tick);
  }

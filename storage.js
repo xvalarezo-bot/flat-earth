@@ -5,7 +5,12 @@
  function accrue(clock,now){
   if(!Number.isFinite(now)||now<0)return;
   const elapsed=Math.max(0,now-clock.lastWall);clock.lastWall=Math.max(now,clock.lastWall);
-  if(!clock.paused)clock.debt=Math.min(MAX_YEARS,clock.debt+elapsed/1000*clock.speed);
+  if(!clock.paused){
+   clock.debt=Math.min(MAX_YEARS,clock.debt+elapsed/1000*clock.speed);
+   // Ten 100 ms frames must complete the same year as one 1000 ms frame.
+   // Snap only sub-nanoyear floating-point residue at whole-year boundaries.
+   const whole=Math.round(clock.debt);if(Math.abs(clock.debt-whole)<1e-9)clock.debt=whole;
+  }
  }
  function drain(world,clock,maxYears=12){
   if(!Number.isInteger(maxYears)||maxYears<1||maxYears>1000)throw Error('Invalid chunk size');
