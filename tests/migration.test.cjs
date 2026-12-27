@@ -105,7 +105,7 @@ test('migration chooses the least stressed eligible neighbor with stable ties',(
 });
 
 test('a clash with no captives cannot transfer the losing tribe\'s magic knowledge',()=>{
- const s=S.createWorld(6); // Triggers a zero-captive clash under the awakening rules.
+ const s=S.createWorld(0); // Triggers a zero-captive clash with the seven-species RNG sequence.
  for(const r of s.regions){r.people.fill(0);r.mages=0;}
  const a=s.regions[0],b=s.regions[1];
  a.people[60]=500;a.knowledge.magic=1;
@@ -179,7 +179,7 @@ test('global human extinction remains absorbing through migration, save and mult
  assert.equal(s.events.filter(e=>e.kind==='extinction'&&e.species==='human').length,1);
 });
 
-test('legacy v1 saves retain exact state and replay migration through interrupted catch-up',()=>{
+test('saves without optional migration counters retain exact state through interrupted catch-up',()=>{
  const s=S.createWorld(12);s.regions[0].spring=0;s.regions[0].water=0;
  // Published v1 shape has only combined transfer counters, including captives.
  for(const r of s.regions){delete r.migrationArrivals;delete r.migrationDepartures;}

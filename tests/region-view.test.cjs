@@ -7,7 +7,7 @@ test('region view is a bounded, read-only sample with exact totals and carriers 
  const s=S.createWorld(42),r=s.regions[18];r.mages=7;r.knowledge.hunting=.5;
  const before=JSON.stringify(s),model=V.sampleRegion(freeze(s),18);
  assert.deepEqual(model.counts,{human:S.sum(r.people),...Object.fromEntries(Object.entries(r.animals).map(([k,a])=>[k,S.sum(a)]))});
- assert.equal(model.carriers,7);assert.ok(model.representatives.length<=44);
+ assert.equal(model.carriers,7);assert.ok(model.representatives.length<=60);
  for(const key of Object.keys(S.SPECIES))assert.ok(model.representatives.filter(p=>p.species===key).length<=model.counts[key]);
  const magic=model.representatives.filter(p=>p.mage);assert.ok(magic.length>0&&magic.length<=7);
  assert.ok(magic.every(p=>p.species==='human'));

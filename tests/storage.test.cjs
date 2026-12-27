@@ -55,3 +55,9 @@ test('normal-speed year boundaries are independent of 100 ms frame cadence',()=>
  }
  assert.deepEqual(b,a);
 });
+test('JSON object key order does not change seeded animal demography after import',()=>{
+ const s=S.createWorld(42);advance(s,12);const raw=JSON.parse(P.encode(s,P.createClock(0)));
+ for(const r of raw.world.regions)r.animals=Object.fromEntries(Object.entries(r.animals).reverse());
+ const reordered=P.decode(JSON.stringify(raw)).world;advance(s,3);advance(reordered,3);
+ assert.deepEqual(reordered,s);
+});

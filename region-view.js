@@ -6,7 +6,7 @@
   const nearby=r.neighbors.some(id=>world.regions[id].mages>0);
   if(!r.mages&&!nearby)return 'No living magic users here or next door. Rare awakenings need surviving humans.';
   const action=r.priority==='learn'?'Seek peaceful exchanges of neighboring magic lore; local carriers study faster.':r.priority==='guard'?'Avoid initiating magic raids; guarding strengthens defense and protects the tribe.':'Seek neighboring carriers through possible raids; captives change allegiance with their human cohorts.';
-  return action+(r.mages?' Trained local magic reduces disease mortality.':' Lore alone does not create carriers.');
+  return action+(r.mages?' Local carriers reduce dragon damage; training strengthens protection and reduces disease mortality.':' Lore alone does not create carriers.');
  }
  function sampleRegion(world,id){
   const r=world.regions[id],counts={human:S.sum(r.people)},representatives=[];

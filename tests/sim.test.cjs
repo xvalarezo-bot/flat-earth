@@ -7,10 +7,11 @@ const species=Object.keys(S.SPECIES);
 const combined=s=>species.reduce((n,k)=>n+S.totals(s)[k],0);
 const seeds=[...new Set([0,1,17,42,20261226,2147483648,4294967295,...Array.from({length:100},(_,i)=>i*7919)])];
 
-test('every sampled seed starts with exactly one million across all five species and no technology', () => {
+test('every sampled seed starts with exactly one million across all seven species and no technology', () => {
  for(const seed of seeds){
   const s=S.createWorld(seed);
   assert.equal(combined(s),1000000,`seed ${seed}`);
+  assert.ok(S.totals(s).human>300000&&S.totals(s).human<600000,`human share for seed ${seed}`);
   assert.equal(species.reduce((n,k)=>n+s.history[0][k],0),1000000);
   assert.equal(s.year,0);
   assert.equal(s.regions.length,37);
@@ -31,7 +32,7 @@ test('initial allocation is deterministic across seeds and retains ecological pr
  for(const seed of seeds)assert.deepEqual(S.createWorld(seed),S.createWorld(seed));
  assert.notDeepEqual(S.createWorld(17),S.createWorld(18));
  // Original ecology weights for seed 42, before the shared population budget.
- const weights={human:1000000,hare:822635,deer:411263,wolf:13466,bear:5626};
+ const weights={human:1000000,hare:822635,deer:411263,wolf:13466,bear:5626,cow:109903,horse:74681};
  const total=Object.values(weights).reduce((a,b)=>a+b,0),s=S.createWorld(42),t=S.totals(s);
  for(const key of species)assert.ok(Math.abs(t[key]-weights[key]*1000000/total)<37,key);
  for(const [id,counts] of [[0,[27028,22482,12409,387,125]],[36,[27027,22501,9586,378,182]]]){

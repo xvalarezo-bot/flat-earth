@@ -53,9 +53,10 @@
    const name=textEl(g,0,7,r.name.split(' ')[0],{'text-anchor':'middle',fill:'#f4efd9','font-size':8,'font-family':'Georgia,serif'});
    const count=textEl(g,0,20,'',{'text-anchor':'middle',fill:'#d4e2cc','font-size':7});
    const indicator=textEl(g,24,-12,'',{'text-anchor':'middle',fill:'#ffdea0','font-size':12});
+   const dragons=svgEl('g',{'pointer-events':'none',transform:'translate(-11 -19)'},g);
    g.addEventListener('click',()=>{if(!suppressClick)selectRegion(r.id);});
    g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();selectRegion(r.id);if(e.key==='Enter')setRegionView(true);}});
-   regionNodes.push({g,title,hex,art,name,count,indicator});
+   regionNodes.push({g,title,hex,art,name,count,indicator,dragons});
   }
   const orbit=svgEl('g',{'aria-hidden':'true'},svg);sun=svgEl('g',{},orbit);
   svgEl('circle',{r:17,fill:'#e9c885',opacity:.08},sun);svgEl('circle',{r:8,fill:'#efd092'},sun);
@@ -66,7 +67,10 @@
  function selectRegion(id,focus=false){selected=(id+37)%37;renderMap();renderRegion();renderEvents();if(focus)regionNodes[selected].g.focus();}
  function transformMap(){mapLayer.setAttribute('transform',`translate(${pan.x} ${pan.y}) translate(400 345) scale(${zoom}) translate(-400 -345)`);$('map').classList.toggle('zoomed',zoom>1);}
  function setZoom(value){zoom=Math.max(1,Math.min(2.8,value));if(zoom===1)pan={x:0,y:0};transformMap();}
+ function dragonDescription(d){return `Dragon ${d.id} · ${S.dragonState(world,d)} · age ${fmt(world.year-d.born)} · ${d.nextWake<d.born+10000?'wakes '+fmt(d.nextWake):'dies '+fmt(d.born+10000)}`;}
  function renderMap(){
+  const attacking=world.dragons.filter(d=>S.dragonState(world,d)==='attacking').length;
+  $('dragon-status').textContent=`${world.dragons.length} living dragon${world.dragons.length===1?'':'s'} · ${attacking} attacking / ${world.dragons.length-attacking} sleeping. Wing marker: ! attack year, z sleep. First birth: year 1,000.`;
   for(const r of world.regions){const n=regionNodes[r.id],pop=S.sum(r.people),k=(r.knowledge.hunting+r.knowledge.fire+r.knowledge.shelter+r.knowledge.tools)/4;
    let fill=S.BIOMES[r.biome].color;
    if(layer==='population')fill=`hsl(151 23% ${18+Math.min(1,pop/45000)*36}%)`;
@@ -76,7 +80,14 @@
    if(r.fire>.15&&layer==='biome')fill='#9c654b';
    n.hex.setAttribute('fill',fill);n.art.setAttribute('opacity',layer==='biome'?1:.3);
    n.g.classList.toggle('selected',r.id===selected);n.g.setAttribute('tabindex',r.id===selected?0:-1);n.g.setAttribute('aria-pressed',r.id===selected);
-   const label=`${r.name}, ${S.BIOMES[r.biome].name}, ${fmt(pop)} humans, ${r.mages} magic users${r.fire>.1?', burning':''}`;
+   const localDragons=world.dragons.filter(d=>d.region===r.id),attacks=localDragons.filter(d=>S.dragonState(world,d)==='attacking').length;
+   n.dragons.replaceChildren();n.dragons.setAttribute('data-dragon-count',localDragons.length);
+   if(localDragons.length){
+    const color=attacks?'#ffd18c':'#d6b9ef';
+    svgEl('path',{d:'M-5 2L-20 -6l3 11 10 -1 -4 6 9 -5 8 1 4 -5 -6 -2 2 -5 -7 3 -1 -7 -7 9Z',fill:color,stroke:'#17282b','stroke-width':1},n.dragons);
+    textEl(n.dragons,10,6,`${localDragons.length} ${attacks?'!':''}${attacks<localDragons.length?'z':''}`,{fill:color,'font-size':10,'font-weight':'bold'});
+   }
+   const label=`${r.name}, ${S.BIOMES[r.biome].name}, ${fmt(pop)} humans, ${r.mages} magic users${r.fire>.1?', burning':''}${localDragons.length?'; '+localDragons.map(dragonDescription).join('; '):''}`;
    n.g.setAttribute('aria-label',label);n.title.textContent=label;
    n.count.textContent=layer==='knowledge'?pct(k):layer==='magic'?fmt(r.mages)+' magic':layer==='fire'?pct(r.fire)+' fire':compact(pop)+' souls';
    n.indicator.textContent=[r.fire>.15?'♨':'',r.mages>0?'✧':'',pop===0?'†':''].filter(Boolean).join(' ');
@@ -92,9 +103,9 @@
   $('knowledge').innerHTML=S.SKILLS.map(k=>`<div class="skill"><span class="skill-name">${k}</span><div class="meter" role="meter" aria-label="${k} knowledge" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(r.knowledge[k]*100)}"><span style="width:${r.knowledge[k]*100}%"></span></div><span>${pct(r.knowledge[k])}</span></div>`).join('');
   $('equipment').textContent=`Shelter capacity: ${fmt(r.shelters)} · Tool sets: ${fmt(r.tools)}. Practical skills unlock at 20%.`;
   $('priority').value=r.priority;$('priority').disabled=pop===0;
-  const migrationArrivals=r.migrationArrivals??0,migrationDepartures=r.migrationDepartures??0;
+  const migrationArrivals=r.migrationArrivals??0,migrationDepartures=r.migrationDepartures??0,dragonArrivals=r.dragonArrivals??0,dragonDepartures=r.dragonDepartures??0;
   const ages=[['Children · 0–17',S.sum(r.people.slice(0,18))],['Adults · 18–54',S.sum(r.people.slice(18,55))],['Elders · 55–100',S.sum(r.people.slice(55))]];
-  $('region-detail').innerHTML=`<p>${fmt(r.births)} births last year. Migration: ${fmt(migrationArrivals)} arrived, ${fmt(migrationDepartures)} departed. Captives: ${fmt(r.arrivals-migrationArrivals)} arrived, ${fmt(r.departures-migrationDepartures)} departed. Food reserve: ${fmt(r.food)} units; water: ${fmt(r.water)} units. Green cover: ${pct(r.vegetation)}.</p><table class="mini-table"><caption>Age cohorts</caption><tbody>${ages.map(([k,n])=>`<tr><th>${k}</th><td>${fmt(n)}</td></tr>`).join('')}</tbody></table><table class="mini-table"><caption>Deaths last year (sequential causes)</caption><tbody>${Object.entries(r.losses).map(([k,n])=>`<tr><th>${esc(k)}</th><td>${fmt(n)}</td></tr>`).join('')||'<tr><td>No year completed yet</td></tr>'}</tbody></table><table class="mini-table"><caption>Regional wildlife</caption><tbody>${Object.entries(r.animals).map(([k,a])=>`<tr><th>${S.SPECIES[k].label}</th><td>${fmt(S.sum(a))}</td></tr>`).join('')}</tbody></table><table class="mini-table"><caption>Last simulated year · weather</caption><thead><tr><th>Season</th><th>°C</th><th>Rain index</th><th>Sky</th></tr></thead><tbody>${r.seasons.map(w=>`<tr><th>${w.name}</th><td>${Math.round(w.temperature)}</td><td>${w.rain.toFixed(2)}</td><td>${w.lightning?'Lightning':w.thunder?'Thunder':w.rain>.5?'Rain':'Dry'}</td></tr>`).join('')||'<tr><td colspan="4">Awaiting the first spring</td></tr>'}</tbody></table>`;
+  $('region-detail').innerHTML=`<p>${fmt(r.births)} births last year. Migration: ${fmt(migrationArrivals)} arrived, ${fmt(migrationDepartures)} departed. Dragon flight: ${fmt(dragonArrivals)} arrived, ${fmt(dragonDepartures)} departed. Captives: ${fmt(r.arrivals-migrationArrivals-dragonArrivals)} arrived, ${fmt(r.departures-migrationDepartures-dragonDepartures)} departed. Food reserve: ${fmt(r.food)} units; water: ${fmt(r.water)} units. Green cover: ${pct(r.vegetation)}.</p><p>${world.dragons.filter(d=>d.region===r.id).map(dragonDescription).join("<br>")||"No living dragons here."}</p><table class="mini-table"><caption>Age cohorts</caption><tbody>${ages.map(([k,n])=>`<tr><th>${k}</th><td>${fmt(n)}</td></tr>`).join('')}</tbody></table><table class="mini-table"><caption>Deaths last year (sequential causes)</caption><tbody>${Object.entries(r.losses).map(([k,n])=>`<tr><th>${esc(k)}</th><td>${fmt(n)}</td></tr>`).join('')||'<tr><td>No year completed yet</td></tr>'}</tbody></table><table class="mini-table"><caption>Regional wildlife · annual accounting</caption><thead><tr><th>Species</th><th>Living</th><th>Born</th><th>Deaths</th><th>By dragon</th></tr></thead><tbody>${Object.entries(r.animals).map(([k,a])=>`<tr><th>${S.SPECIES[k].label}</th><td>${fmt(S.sum(a))}</td><td>${r.animalBirths?fmt(r.animalBirths[k]):"—"}</td><td>${r.animalLosses?fmt(S.sum(Object.values(r.animalLosses[k]))):"—"}</td><td>${r.animalLosses?fmt(r.animalLosses[k].dragon||0):"—"}</td></tr>`).join('')}</tbody></table><table class="mini-table"><caption>Last simulated year · weather</caption><thead><tr><th>Season</th><th>°C</th><th>Rain index</th><th>Sky</th></tr></thead><tbody>${r.seasons.map(w=>`<tr><th>${w.name}</th><td>${Math.round(w.temperature)}</td><td>${w.rain.toFixed(2)}</td><td>${w.lightning?'Lightning':w.thunder?'Thunder':w.rain>.5?'Rain':'Dry'}</td></tr>`).join('')||'<tr><td colspan="4">Awaiting the first spring</td></tr>'}</tbody></table>`;
   $('enter-region').textContent='Enter '+r.name+' ↗';
   if(regionOpen)renderScene();
  }
@@ -118,7 +129,7 @@
    const small=p.species==='hare',bear=p.species==='bear';
    svgEl('ellipse',{cx:0,cy:0,rx:small?8:bear?15:13,ry:small?5:bear?9:7,fill:color},g);
    svgEl('circle',{cx:small?7:12,cy:-6,r:small?4:5,fill:color},g);
-   svgEl('path',{d:small?'M6 -8l-2 -10m6 10l2 -9':p.species==='deer'?'M13 -9l-3 -11m2 5l-5 -3m7 5l5 -7':p.species==='wolf'?'M9 -9l1 -7 5 6M-11 -1l-9 -7': 'M9 -9v-4m7 4v-4',stroke:color,'stroke-width':3,fill:'none','stroke-linecap':'round'},g);
+   svgEl('path',{d:small?'M6 -8l-2 -10m6 10l2 -9':p.species==='deer'?'M13 -9l-3 -11m2 5l-5 -3m7 5l5 -7':p.species==='wolf'?'M9 -9l1 -7 5 6M-11 -1l-9 -7':p.species==='cow'?'M10 -10l-4 -6m8 6l5 -6M-12 0l-7 7':p.species==='horse'?'M8 -3l2 -14 8 4 -2 8M-11 -3l-10 10': 'M9 -9v-4m7 4v-4',stroke:color,'stroke-width':3,fill:'none','stroke-linecap':'round'},g);
    svgEl('path',{d:small?'M-4 3l-4 5M5 3l3 5':'M-8 3v8m6 -8v8m9 -8v8m5 -8v8',stroke:color,'stroke-width':2,fill:'none'},g);
   }
  }
@@ -163,23 +174,23 @@
   fireNodes.forEach((n,i)=>n.setAttribute('transform',`translate(${50+(i*193)%700} ${120+(i*83)%340}) scale(1 ${1+Math.sin(visualSeconds*6+i)*.15})`));
  }
  function renderCensus(){const t=S.totals(world),first=world.history[0];
-  $('census').innerHTML=Object.entries(S.SPECIES).map(([k,d])=>`<article class="stat" style="--species:${d.color}"><div class="stat-label">${d.label}<span aria-hidden="true">${k==='human'?'◈':'◇'}</span></div><span class="stat-number">${fmt(t[k])}</span><span class="stat-note">${world.extinct[k]!==undefined?'Extinct · year '+fmt(world.extinct[k]):(t[k]>=first[k]?'+':'')+pct((t[k]-first[k])/Math.max(1,first[k]))+' since arrival'}</span></article>`).join('');
+  $('census').innerHTML=Object.entries(S.SPECIES).map(([k,d])=>`<article class="stat" style="--species:${d.color}"><div class="stat-label">${d.label}<span aria-hidden="true">${k==='human'?'◈':'◇'}</span></div><span class="stat-number">${fmt(t[k])}</span><span class="stat-note">${world.extinct[k]!==undefined?'Extinct · year '+fmt(world.extinct[k]):(world.additionsYear>0&&['cow','horse'].includes(k)?'Introduced · year '+fmt(world.additionsYear):(t[k]>=first[k]?'+':'')+pct((t[k]-first[k])/Math.max(1,first[k]))+' since arrival')}</span></article>`).join('');
  }
- function renderChart(){const mode=$('chart-mode').value,h=world.history,keys=mode==='human'?['human']:mode==='animals'?['hare','deer','wolf','bear']:['extinctions'];
+ function renderChart(){const mode=$('chart-mode').value,h=world.history,keys=mode==='human'?['human']:mode==='animals'?S.ANIMALS:['extinctions'];
   const colors=k=>k==='extinctions'?'#dc8873':S.SPECIES[k].color,label=k=>k==='extinctions'?'Extinct species':S.SPECIES[k].label;
   $('chart-legend').innerHTML=keys.map(k=>`<span><i style="background:${colors(k)}"></i>${label(k)}</span>`).join('');
   const svg=$('chart');svg.replaceChildren();
-  const max=mode==='extinct'?5:Math.max(1,...h.flatMap(p=>keys.map(k=>p[k])))*1.08;
+  const max=mode==='extinct'?Object.keys(S.SPECIES).length:Math.max(1,...h.flatMap(p=>keys.map(k=>p[k])))*1.08;
   const x=y=>56+y/Math.max(1,world.year)*602,y=n=>180-n/max*154;
   for(let i=0;i<=4;i++){const val=max*i/4,py=y(val);svgEl('line',{x1:56,y1:py,x2:658,y2:py,stroke:'#354644','stroke-width':1,'stroke-dasharray':i?'3 5':'none'},svg);textEl(svg,46,py+3,mode==='extinct'?val.toFixed(val%1?1:0):compact(val),{'text-anchor':'end',fill:'#9bad9f','font-size':9});}
-  for(const k of keys){const d=h.map((p,i)=>`${i?'L':'M'}${x(p.year).toFixed(2)} ${y(p[k]).toFixed(2)}`).join(' ');
+  for(const k of keys){const samples=world.additionsYear>0&&['cow','horse'].includes(k)?h.filter(p=>p.year>=world.additionsYear):h;const d=samples.map((p,i)=>`${i?'L':'M'}${x(p.year).toFixed(2)} ${y(p[k]).toFixed(2)}`).join(' ');
    if(keys.length===1&&h.length>1)svgEl('path',{d:d+` L${x(world.year)} 180 L56 180Z`,fill:colors(k),opacity:.07},svg);
    svgEl('path',{d,fill:'none',stroke:colors(k),'stroke-width':2,'stroke-linejoin':'round'},svg);
    const end=h.at(-1);svgEl('circle',{cx:x(end.year),cy:y(end[k]),r:3,fill:colors(k)},svg);
   }
   textEl(svg,56,205,'ARRIVAL',{'text-anchor':'start',fill:'#9bad9f','font-size':8,'letter-spacing':1});textEl(svg,658,205,`YEAR ${fmt(world.year)}`,{'text-anchor':'end',fill:'#9bad9f','font-size':8,'letter-spacing':1});
   svg.setAttribute('aria-label',`${keys.map(k=>label(k)+': '+fmt(h.at(-1)[k])).join(', ')} in year ${world.year}. Linear scale. Data table follows.`);
-  $('chart-caption').textContent=`Linear scale · ${h.length} samples · ${world.historyStride>1?'older history thinned to every '+fmt(world.historyStride)+' years':'yearly history'} · seed ${world.seed}`;
+  $('chart-caption').textContent=`Linear scale · ${h.length} samples · ${world.historyStride>1?'older history thinned to every '+fmt(world.historyStride)+' years':'yearly history'} · seed ${world.seed}${world.additionsYear>0?' · Cows/horses introduced in year '+fmt(world.additionsYear)+'; earlier zero counts mean not yet introduced.':''}`;
   const ext=Object.entries(world.extinct);
   $('history-data').innerHTML=`<p>${ext.length?ext.map(([k,y])=>`${S.SPECIES[k].label}: extinct in year ${fmt(y)}`).join(' · '):'No recorded global extinctions.'}</p><table class="mini-table"><caption>Latest 20 chart samples</caption><thead><tr><th>Year</th>${keys.map(k=>`<th>${label(k)}</th>`).join('')}</tr></thead><tbody>${h.slice(-20).reverse().map(p=>`<tr><th>${fmt(p.year)}</th>${keys.map(k=>`<td>${fmt(p[k])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
  }

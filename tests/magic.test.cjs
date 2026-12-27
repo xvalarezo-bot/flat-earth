@@ -20,9 +20,9 @@ test('first natural magic emerges in years 50–100 across varied seeds, with no
  assert.ok(new Set(years).size>5,'onset should vary with seed');
 });
 
-test('late v1 saves with no births can awaken existing humans and replay interrupted catch-up exactly',()=>{
+test('late saves with no births can awaken existing humans and replay interrupted catch-up exactly',()=>{
  for(const seed of [1,42,77]){
-  // No new save fields; a late v1 state with only elders, hence no eligible births.
+  // A late saved state with only elders, hence no eligible births.
   const s=run(S.createWorld(seed),1);s.year=900;s.history.at(-1).year=900;s.events=[];
   for(const r of s.regions){r.people.fill(0);r.people[65]=5000;r.mages=0;r.knowledge.magic=0;}
   const c=P.createClock(0),loaded=P.decode(P.encode(s,c));assert.deepEqual(loaded.world,s);
@@ -30,7 +30,7 @@ test('late v1 saves with no births can awaken existing humans and replay interru
   const resumed=P.decode(P.encode(loaded.world,loaded.clock));
   while(resumed.clock.debt>=1)P.drain(resumed.world,resumed.clock,4);
   run(s,20);assert.deepEqual(resumed.world,s);
-  assert.ok(S.totals(s).mages>0,`seed ${seed}`);
+  assert.ok(s.events.some(e=>e.kind==='awakening'),`seed ${seed}: elders can awaken, but carriers may die before year 920`);
   assert.equal(s.regions.reduce((n,r)=>n+r.births,0),0);
  }
 });

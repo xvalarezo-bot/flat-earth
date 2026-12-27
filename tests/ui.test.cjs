@@ -24,7 +24,7 @@ function boot(saved=null,{unavailable=false,reducedMotion=false}={}){
 }
 test('page boots at exactly one million combined, runs, pauses and manually steps',async()=>{
  const ui=boot(),counts=[...ui.ids.get('census').innerHTML.matchAll(/class="stat-number">([\d,]+)/g)].map(m=>Number(m[1].replaceAll(',','')));
- assert.equal(counts.length,5);assert.ok(counts.every(n=>n>0));assert.equal(counts.reduce((a,b)=>a+b,0),1000000);assert.equal(ui.ids.get('year').textContent,'0');
+ assert.equal(counts.length,7);assert.ok(counts.every(n=>n>0));assert.equal(counts.reduce((a,b)=>a+b,0),1000000);assert.equal(ui.ids.get('year').textContent,'0');
  await ui.frame(1000);assert.equal(ui.ids.get('year').textContent,'1');await ui.click('pause');
  await ui.frame(10000);assert.equal(ui.ids.get('year').textContent,'1');await ui.click('step');assert.equal(ui.ids.get('year').textContent,'2');
  assert.equal(ui.saved.clock.paused,true);assert.equal(ui.saved.world.year,2);
@@ -99,7 +99,7 @@ test('region entry, animation and exit are read-only and keep the exact regional
  const ui=boot();await ui.click('pause');await ui.click('save');const before=ui.saved.world;
  await ui.click('enter-region');assert.equal(ui.ids.get('atlas-view').hidden,true);assert.equal(ui.ids.get('region-view').hidden,false);
  assert.ok(ui.ids.get('back-atlas').focused);assert.match(ui.ids.get('sample-note').textContent,/sample/i);
- assert.ok(samples(ui).length>0&&samples(ui).length<=44);
+ assert.ok(samples(ui).length>0&&samples(ui).length<=60);
  const r=before.regions[18],census=ui.ids.get('region-census').innerHTML;
  for(const n of [S.sum(r.people),...Object.values(r.animals).map(S.sum)])assert.ok(census.includes(n.toLocaleString('en-US')));
  const paused=samples(ui).map(e=>e.attrs.transform);await ui.frame(400);assert.deepEqual(samples(ui).map(e=>e.attrs.transform),paused);
@@ -167,4 +167,35 @@ test('view navigation and animation cadence leave multi-year replay identical to
  region.ids.get('import').files=[{size:restored.length,text:async()=>restored}];await region.ids.get('import').fire('change');
  assert.equal(region.ids.get('region-view').hidden,true);assert.equal(samples(region).length,0);
  await region.click('enter-region');assert.match(region.ids.get('scene-weather').textContent,/Arrival/);
+});
+
+test('cows and horses appear in census, history charts and distinct regional samples',async()=>{
+ const ui=boot();await ui.click('pause');await ui.click('enter-region');
+ for(const [key,label] of [['cow','Cows'],['horse','Horses']]){
+ assert.match(ui.ids.get('census').innerHTML,new RegExp(label));assert.match(ui.ids.get('region-census').innerHTML,new RegExp(label));
+ assert.equal(samples(ui).filter(e=>e.attrs['data-sample'].startsWith(key+'-')).length,8);
+ }
+ ui.ids.get('chart-mode').value='animals';await ui.ids.get('chart-mode').fire('change');
+ assert.match(ui.ids.get('chart').attrs['aria-label'],/Cows: .*Horses:/);assert.match(ui.ids.get('history-data').innerHTML,/Cows.*Horses/s);
+ assert.doesNotMatch(ui.ids.get('history-data').innerHTML,/NaN|undefined/);
+});
+test('living dragons are visible on every atlas overlay with sleep/attack state and chronicles',async()=>{
+ const s=S.createWorld(42);S.step(s);s.year=999;s.history.at(-1).year=999;
+ const c=P.createClock(100000);c.paused=true;const ui=boot(P.encode(s,c));await ui.click('step');
+ const d=ui.saved.world.dragons[0],hex=descendants(ui.ids.get('map')).find(e=>e.attrs['data-region']===String(d.region));
+ assert.match(hex.attrs['aria-label'],/Dragon 1.*attacking/);assert.ok(descendants(hex).some(e=>e.attrs['data-dragon-count']==='1'));
+ assert.match(ui.ids.get('events').innerHTML,/dragon-attack/);assert.match(ui.ids.get('dragon-status').textContent,/1 living dragon/);
+ for(const layer of ['population','magic','fire','knowledge','biome']){ui.ids.get('layer').value=layer;await ui.ids.get('layer').fire('change');assert.match(hex.attrs['aria-label'],/Dragon 1/);}
+ await hex.fire('click');assert.match(ui.ids.get('region-detail').innerHTML,/Dragon 1.*attacking/s);assert.match(ui.ids.get('region-detail').innerHTML,/Dragon flight:/);
+ await ui.click('step');assert.match(hex.attrs['aria-label'],/sleeping/);assert.match(ui.ids.get('region-detail').innerHTML,/1,100/);
+});
+test('public 9cb0dec browser autosave and file import migrate identically without duplicate herds',async()=>{
+ const {execFileSync}=require('node:child_process'),ctx=vm.createContext({});vm.runInContext(execFileSync('git',['show','9cb0dec:sim.js'],{encoding:'utf8'}),ctx);
+ const s=ctx.FlatSim.createWorld(42);ctx.FlatSim.step(s);s.year=10999;s.history.at(-1).year=s.year;
+ const c=P.createClock(100000);c.paused=true;const raw=P.encode(s,c),browser=boot(raw),imported=boot();
+ imported.ids.get('import').files=[{size:raw.length,text:async()=>raw}];await imported.ids.get('import').fire('change');await browser.click('save');
+ assert.deepEqual(browser.saved.world,imported.saved.world);assert.equal(browser.saved.world.dragons.length,10);
+ const reloaded=boot(P.encode(browser.saved.world,browser.saved.clock));await reloaded.click('save');assert.deepEqual(reloaded.saved.world,browser.saved.world);
+ assert.doesNotMatch(imported.ids.get('region-detail').innerHTML,/NaN|undefined/);
+ await imported.click('step');assert.equal(imported.saved.world.year,11000);assert.ok(!imported.saved.world.dragons.some(d=>d.id===1));
 });
